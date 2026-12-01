@@ -1,4 +1,4 @@
-/** Top-bar theme switcher: the four themes, Auto, and a link to the gallery. */
+/** Top-bar theme switcher: the website themes, Auto, and a link to the gallery. */
 import { useEffect, useRef, useState } from "react";
 import { Link } from "../lib/router";
 import { useTheme } from "./ThemeProvider";
@@ -61,7 +61,7 @@ export function ThemeMenu() {
               </button>
             ))}
             <button type="button" role="radio" aria-checked={choice === "auto"} onClick={() => pick("auto")}>
-              <ThemeDots colors={["#140b19", "#f3ebe0"]} />
+              <ThemeDots colors={["#111322", "#b69af7", "#fbf8ff"]} />
               Auto · match my device
             </button>
           </div>

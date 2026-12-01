@@ -10,8 +10,8 @@
 import type { FlowerColors } from "../flower/recipe";
 import type { ThemeId as FilterId } from "../imaging/themes";
 
-export type SiteThemeId = "midnight" | "y2k" | "paper" | "fairy";
-/** "auto" follows the device: Midnight Garden when dark, Paper Hearts when light. */
+export type SiteThemeId = "midnight" | "moonlit" | "y2k" | "paper" | "fairy";
+/** "auto" follows the device: Moonlit Violet when dark, Fairycore when light. */
 export type ThemeChoice = SiteThemeId | "auto";
 
 export interface SiteTheme {
@@ -59,6 +59,33 @@ export const SITE_THEMES: SiteTheme[] = [
     },
     cameraFilter: "natural",
     journalName: "A nocturnal botanical archive",
+  },
+  {
+    id: "moonlit",
+    name: "Moonlit Violet",
+    tagline: "A garden beneath the stars",
+    description: "Ink-blue skies, luminous violet and cool moonlight for a softer dark Bloom.",
+    tone: "dark",
+    palette: [
+      { name: "Ink blue", color: "#111322" },
+      { name: "Violet", color: "#b69af7" },
+      { name: "Moonlight", color: "#e5ddff" },
+      { name: "Periwinkle", color: "#8294e8" },
+      { name: "Rose", color: "#e99bc9" },
+    ],
+    metaColor: "#111322",
+    flowerColors: {
+      ring1: "#f1eaff",
+      ring2: "#d6c3ff",
+      ring3: "#b69af7",
+      ring4: "#8294e8",
+      ring5: "#e99bc9",
+      green: "#8fc7ad",
+      hearts: "#e99bc9",
+      background: "#111322",
+    },
+    cameraFilter: "natural",
+    journalName: "A garden beneath the stars",
   },
   {
     id: "y2k",
@@ -143,7 +170,7 @@ export const SITE_THEMES: SiteTheme[] = [
   },
 ];
 
-export const DEFAULT_THEME: SiteThemeId = "midnight";
+export const DEFAULT_THEME: SiteThemeId = "fairy";
 
 export function siteTheme(id: string | null | undefined): SiteTheme {
   return SITE_THEMES.find((t) => t.id === id) ?? SITE_THEMES[0];
@@ -154,6 +181,6 @@ export function isThemeChoice(value: unknown): value is ThemeChoice {
 }
 
 export function resolveChoice(choice: ThemeChoice, deviceIsDark: boolean): SiteThemeId {
-  if (choice === "auto") return deviceIsDark ? "midnight" : "paper";
+  if (choice === "auto") return deviceIsDark ? "moonlit" : "fairy";
   return choice;
 }

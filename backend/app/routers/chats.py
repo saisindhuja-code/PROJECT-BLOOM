@@ -82,6 +82,14 @@ class ChatHub:
             if not subscribers:
                 del self.channels[channel]
 
+    async def revoke_user_from_channel(self, channel: str, user_id: int) -> None:
+        subscribers = self.channels.get(channel)
+        if subscribers is None:
+            return
+        for client in list(subscribers):
+            if client.user_id == user_id:
+                await self.unsubscribe(client, channel)
+
     def connect(self, client: ChatSocketClient) -> None:
         self.clients.setdefault(client.user_id, set()).add(client)
 
@@ -517,7 +525,7 @@ def add_member(
 
 
 @router.delete("/{chat_id}/members/{bloom_id}", status_code=status.HTTP_204_NO_CONTENT)
-def remove_member(
+async def remove_member(
     chat_id: int,
     bloom_id: str,
     viewer: User = Depends(current_user),
@@ -536,3 +544,4 @@ def remove_member(
     if membership is not None:
         db.delete(membership)
         db.commit()
+        await chat_hub.revoke_user_from_channel(f"chat:{thread.id}", other.id)

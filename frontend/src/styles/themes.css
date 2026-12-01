@@ -8,7 +8,7 @@
    Photo filters are separate and never affected by these.
    ===================================================================== */
 
-/* ---------- 1. Midnight Garden (default) ---------- */
+/* ---------- 1. Midnight Garden ---------- */
 :root,
 :root[data-theme="midnight"],
 [data-theme-scope="midnight"] {
@@ -218,6 +218,60 @@
     linear-gradient(180deg, #f7f2fd, #f2ebfa);
 }
 
+/* ---------- 5. Moonlit Violet ---------- */
+:root[data-theme="moonlit"],
+[data-theme-scope="moonlit"] {
+  color-scheme: dark;
+  --night: #111322;
+  --plum-950: #151728;
+  --plum-900: #1b1e33;
+  --plum-850: #222640;
+  --plum-800: #2b3050;
+  --plum-700: #3a4168;
+  --plum-600: #505b8a;
+  --line: rgba(224, 220, 255, 0.13);
+  --line-strong: rgba(224, 220, 255, 0.25);
+  --cream: #e8e4f5;
+  --cream-2: #d7d0eb;
+  --ink: #e5e0f3;
+  --ink-soft: #b6b0ce;
+  --ink-faint: #8582a7;
+  --rose: #d6bdff;
+  --rose-strong: #e2d1ff;
+  --rose-deep: #a68ae6;
+  --lavender: #b69af7;
+  --blush: #e9b9df;
+  --sage: #9dc8b6;
+  --sage-deep: #6f9d89;
+  --amber: #f0c47e;
+  --danger: #ff9aab;
+  --on-accent: #1b1730;
+  --field: rgba(10, 11, 24, 0.55);
+  --bar: rgba(17, 19, 34, 0.92);
+  --plate: #171a2d;
+  --panel-bg: linear-gradient(160deg, rgba(43, 48, 80, 0.8), rgba(27, 30, 51, 0.88));
+  --backdrop: rgba(5, 6, 16, 0.78);
+  --off-bg: #3a233e;
+  --off-line: #65416c;
+  --grain: 0.035;
+  --shadow: 0 24px 60px -30px rgba(0, 0, 0, 0.8);
+  --glow: 0 0 70px -24px rgba(182, 154, 247, 0.4);
+  --display: "Cormorant Garamond", "Fraunces", Georgia, serif;
+  --body: "Figtree", "Segoe UI", system-ui, sans-serif;
+  --mono: "DM Mono", "Cascadia Mono", Consolas, monospace;
+  --hand: "Caveat", "Segoe Print", cursive;
+  --radius-s: 8px;
+  --radius: 14px;
+  --radius-l: 24px;
+  --bg-image:
+    radial-gradient(1.5px 1.5px at 14% 20%, rgba(229, 221, 255, 0.75), transparent 60%),
+    radial-gradient(1px 1px at 76% 12%, rgba(229, 221, 255, 0.55), transparent 60%),
+    radial-gradient(1.5px 1.5px at 88% 55%, rgba(182, 154, 247, 0.75), transparent 60%),
+    radial-gradient(1px 1px at 42% 78%, rgba(229, 221, 255, 0.4), transparent 60%),
+    radial-gradient(1000px 600px at 90% -10%, rgba(130, 148, 232, 0.2), transparent 60%),
+    radial-gradient(900px 600px at -10% 110%, rgba(182, 154, 247, 0.18), transparent 60%);
+}
+
 /* Scoped previews need their own surface colours. */
 [data-theme-scope] {
   background-color: var(--night);
@@ -237,6 +291,15 @@
 
 :root[data-theme="midnight"] h1 .flourish:not([data-theme-scope] *) {
   text-shadow: 0 0 26px rgba(231, 163, 181, 0.35);
+}
+
+:root[data-theme="moonlit"] .plate:not([data-theme-scope] *),
+[data-theme-scope="moonlit"] .plate {
+  box-shadow: var(--shadow), var(--glow);
+}
+
+:root[data-theme="moonlit"] h1 .flourish:not([data-theme-scope] *) {
+  text-shadow: 0 0 26px rgba(182, 154, 247, 0.45);
 }
 
 /* =====================================================================

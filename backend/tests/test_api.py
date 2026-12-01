@@ -439,6 +439,12 @@ class BloomApiTest(unittest.TestCase):
         )
         self.assertEqual(group.status_code, 201, group.text)
         self.assertEqual(len(group.json()["members"]), 2)
+        removed = alice.delete(f"/api/chats/{group.json()['id']}/members/{bob_user['bloom_id']}")
+        self.assertEqual(removed.status_code, 204)
+        self.assertEqual(
+            bob.post(f"/api/chats/{group.json()['id']}/messages", json={"text": "no longer allowed"}).status_code,
+            404,
+        )
 
         identity = {
             "sub": "google-subject-123",

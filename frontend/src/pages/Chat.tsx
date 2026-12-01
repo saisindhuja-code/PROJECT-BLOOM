@@ -536,7 +536,11 @@ export function ChatPage({ id }: { id?: number }) {
                     type="file"
                     accept="image/jpeg,image/png,image/webp"
                     hidden
-                    onChange={(e) => void handlePhotoUpload(e.target.files?.[0])}
+                    onChange={(e) => {
+                      const file = e.target.files?.[0];
+                      e.target.value = "";
+                      void handlePhotoUpload(file);
+                    }}
                   />
                   <input
                     type="text"

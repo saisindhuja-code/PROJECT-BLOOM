@@ -87,12 +87,12 @@ export function ThemesPage() {
         </div>
         <div className="stack tight" style={{ minWidth: 260 }}>
           <Toggle
-            label="Auto: Midnight Garden at night, Paper Hearts by day (follows your device)"
+            label="Auto: Moonlit Violet at night, Fairycore by day (follows your device)"
             checked={choice === "auto"}
             onChange={(on) => setChoice(on ? "auto" : theme.id)}
           />
           <button type="button" className="btn small quiet" style={{ justifySelf: "start" }} disabled={choice === DEFAULT_THEME} onClick={resetTheme}>
-            Back to the default (Midnight Garden)
+            Back to the default (Fairycore)
           </button>
         </div>
       </div>
