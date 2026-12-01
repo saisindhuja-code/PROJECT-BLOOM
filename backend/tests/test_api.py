@@ -366,16 +366,66 @@ class BloomApiTest(unittest.TestCase):
         self.assertEqual(stranger.get(f"/api/chats/{thread['id']}/messages").status_code, 404)
 
         shared_photo = self.upload(alice)
-        sent = alice.post(
-            f"/api/chats/{thread['id']}/messages",
-            json={"text": "Hi Bob", "media_id": shared_photo["id"]},
-        )
-        self.assertEqual(sent.status_code, 201, sent.text)
+        with live_server() as base_url:
+            ws_url = base_url.replace("http://", "ws://") + "/api/ws"
+            with ws_connect(ws_url, bob) as bob_ws:
+                self.assertEqual(recv(bob_ws)["type"], "welcome")
+                send(bob_ws, {"type": "subscribe", "channel": f"chat:{thread['id']}"})
+                self.assertEqual(recv(bob_ws)["type"], "subscribed")
+                with ws_connect(ws_url, alice) as alice_ws:
+                    self.assertEqual(recv(alice_ws)["type"], "welcome")
+                    send(alice_ws, {"type": "subscribe", "channel": f"chat:{thread['id']}"})
+                    self.assertEqual(recv(alice_ws)["type"], "subscribed")
+                    sent = alice.post(
+                        f"/api/chats/{thread['id']}/messages",
+                        json={"text": "Hi Bob", "media_id": shared_photo["id"]},
+                    )
+                    self.assertEqual(sent.status_code, 201, sent.text)
+                    event = recv(bob_ws)
+                    self.assertEqual(event["type"], "chat:message")
+                    self.assertEqual(event["message"]["text"], "Hi Bob")
+                    self.assertFalse(event["message"]["is_you"])
+                    self.assertEqual(recv(bob_ws)["type"], "chat:notify")
+                    reacted = bob.post(
+                        "/api/reactions",
+                        json={"target_type": "message", "target_id": str(sent.json()["id"]), "emoji": "🌸"},
+                    )
+                    self.assertEqual(reacted.status_code, 200, reacted.text)
+                    self.assertTrue(reacted.json()["added"])
+                    self.assertEqual(reacted.json()["reactions"], [{"emoji": "🌸", "count": 1, "reacted": True}])
+                    reaction_event = recv(alice_ws)
+                    self.assertEqual(reaction_event["type"], "chat:reaction")
+                    self.assertEqual(reaction_event["messageId"], sent.json()["id"])
+                    with_reaction = bob.get(f"/api/chats/{thread['id']}/messages").json()[0]
+                    self.assertEqual(with_reaction["reactions"], [{"emoji": "🌸", "count": 1, "reacted": True}])
+                    duplicate = bob.post(
+                        "/api/reactions",
+                        json={"target_type": "message", "target_id": str(sent.json()["id"]), "emoji": "🌸"},
+                    )
+                    self.assertFalse(duplicate.json()["added"])
+                    removed = bob.request(
+                        "DELETE",
+                        "/api/reactions",
+                        headers=HEADERS,
+                        json={"target_type": "message", "target_id": str(sent.json()["id"]), "emoji": "🌸"},
+                    )
+                    self.assertEqual(removed.status_code, 200, removed.text)
+                    self.assertTrue(removed.json()["removed"])
+                    self.assertEqual(removed.json()["reactions"], [])
+                    removal_event = recv(alice_ws)
+                    self.assertEqual(removal_event["type"], "chat:reaction")
+                    self.assertEqual(removal_event["reactions"], [])
         received = bob.get(f"/api/chats/{thread['id']}/messages")
         self.assertEqual(received.status_code, 200)
         self.assertEqual(received.json()[0]["text"], "Hi Bob")
         self.assertEqual(received.json()[0]["sender"]["display_name"], "Alice")
         self.assertFalse(received.json()[0]["is_you"])
+        self.assertEqual(received.json()[0]["reactions"], [])
+        self.assertEqual(alice.get(f"/api/reactions?target_type=message&target_id={sent.json()['id']}").json(), [])
+        self.assertEqual(stranger.post(
+            "/api/reactions",
+            json={"target_type": "message", "target_id": str(sent.json()["id"]), "emoji": "🌸"},
+        ).status_code, 404)
         self.assertEqual(bob.get(received.json()[0]["media_url"]).status_code, 200)
         self.assertEqual(stranger.get(received.json()[0]["media_url"]).status_code, 404)
         self.assertEqual(bob.post(f"/api/chats/{thread['id']}/read").json()["ok"], True)

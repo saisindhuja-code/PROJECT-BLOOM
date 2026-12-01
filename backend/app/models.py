@@ -10,6 +10,7 @@ from sqlalchemy import (
     DateTime,
     LargeBinary,
     ForeignKey,
+    Index,
     Integer,
     String,
     Text,
@@ -274,3 +275,18 @@ class ChatMessage(Base):
 
     thread: Mapped[ChatThread] = relationship(back_populates="messages")
     sender: Mapped[User] = relationship(lazy="joined")
+
+
+class Reaction(Base):
+    __tablename__ = "reactions"
+    __table_args__ = (
+        UniqueConstraint("target_type", "target_id", "user_id", "emoji", name="uq_reaction_target_user_emoji"),
+        Index("ix_reactions_target", "target_type", "target_id"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    target_type: Mapped[str] = mapped_column(String(12))
+    target_id: Mapped[str] = mapped_column(String(32))
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    emoji: Mapped[str] = mapped_column(String(16))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)

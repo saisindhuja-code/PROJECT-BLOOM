@@ -19,7 +19,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 
 from .config import BACKEND_DIR, settings
-from .routers import auth, chats, designs, friends, inbox, journal, live, media, projects
+from .routers import auth, chats, designs, friends, inbox, journal, live, media, projects, reactions
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
 log = logging.getLogger("bloom")
@@ -75,8 +75,9 @@ def health() -> dict[str, str]:
     return {"status": "ok"}
 
 
-for module in (auth, chats, designs, media, journal, friends, projects, live, inbox):
+for module in (auth, chats, designs, media, journal, friends, projects, live, inbox, reactions):
     app.include_router(module.router)
+app.include_router(chats.ws_router)
 
 
 # ---------------------------------------------------------------------------

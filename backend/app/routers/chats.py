@@ -2,23 +2,100 @@
 
 from __future__ import annotations
 
+import json
 from datetime import datetime, timezone
 from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, WebSocket, WebSocketDisconnect, status
+from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field
-from sqlalchemy import and_, func, or_, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from ..access import are_friends
-from ..db import get_db
+from ..config import settings
+from ..db import SessionLocal, get_db
 from ..models import ChatMembership, ChatMessage, ChatThread, Media, User
 from ..schemas import FlowerRecipe
-from ..security import current_user, normalize_bloom_id
+from ..security import current_user, normalize_bloom_id, user_from_token
 from .friends import find_by_bloom_id
+from .reactions import reaction_summary
 
 router = APIRouter(prefix="/api/chats", tags=["chats"])
+ws_router = APIRouter()
+
+
+class ChatSocketClient:
+    def __init__(self, user: User, socket: WebSocket) -> None:
+        self.user_id = user.id
+        self.bloom_id = user.bloom_id
+        self.display_name = user.display_name
+        self.socket = socket
+        self.channels: set[str] = set()
+
+
+class ChatHub:
+    def __init__(self) -> None:
+        self.clients: dict[int, set[ChatSocketClient]] = {}
+        self.channels: dict[str, set[ChatSocketClient]] = {}
+
+    async def send(self, client: ChatSocketClient, payload: dict[str, Any]) -> None:
+        try:
+            await client.socket.send_text(json.dumps(payload, default=str))
+        except Exception:
+            pass
+
+    async def send_to_user(self, user_id: int, payload: dict[str, Any]) -> None:
+        for client in list(self.clients.get(user_id, set())):
+            await self.send(client, payload)
+
+    async def broadcast_channel(
+        self,
+        channel: str,
+        payload: dict[str, Any],
+        exclude_user_id: int | None = None,
+    ) -> None:
+        for client in list(self.channels.get(channel, set())):
+            if exclude_user_id is None or client.user_id != exclude_user_id:
+                await self.send(client, payload)
+
+    async def subscribe(self, client: ChatSocketClient, channel: str) -> bool:
+        if not channel.startswith("chat:"):
+            return False
+        try:
+            chat_id = int(channel.removeprefix("chat:"))
+        except ValueError:
+            return False
+        allowed = await run_in_threadpool(_can_subscribe_chat, client.user_id, chat_id)
+        if not allowed:
+            return False
+        client.channels.add(channel)
+        self.channels.setdefault(channel, set()).add(client)
+        return True
+
+    async def unsubscribe(self, client: ChatSocketClient, channel: str) -> None:
+        client.channels.discard(channel)
+        subscribers = self.channels.get(channel)
+        if subscribers is not None:
+            subscribers.discard(client)
+            if not subscribers:
+                del self.channels[channel]
+
+    def connect(self, client: ChatSocketClient) -> None:
+        self.clients.setdefault(client.user_id, set()).add(client)
+
+    async def disconnect(self, client: ChatSocketClient) -> None:
+        for channel in list(client.channels):
+            await self.unsubscribe(client, channel)
+        clients = self.clients.get(client.user_id)
+        if clients is not None:
+            clients.discard(client)
+            if not clients:
+                del self.clients[client.user_id]
+
+
+chat_hub = ChatHub()
 
 
 class DirectMessageIn(BaseModel):
@@ -68,6 +145,26 @@ def _can_access(thread: ChatThread, viewer: User) -> bool:
     return thread.type == "studio" or any(member.user_id == viewer.id for member in thread.memberships)
 
 
+def _can_subscribe_chat(user_id: int, chat_id: int) -> bool:
+    with SessionLocal() as db:
+        thread = db.get(ChatThread, chat_id)
+        if thread is None:
+            return False
+        if thread.type == "studio":
+            return True
+        return db.get(ChatMembership, (chat_id, user_id)) is not None
+
+
+def _origin_allowed(websocket: WebSocket) -> bool:
+    origin = websocket.headers.get("origin")
+    if origin is None:
+        return True
+    host = websocket.headers.get("host", "")
+    if origin.split("://", 1)[-1] == host:
+        return True
+    return origin in settings.allowed_origins
+
+
 def _message_out(db: Session, message: ChatMessage, viewer: User) -> dict[str, Any]:
     reply = db.get(ChatMessage, message.reply_to_id) if message.reply_to_id else None
     return {
@@ -89,7 +186,7 @@ def _message_out(db: Session, message: ChatMessage, viewer: User) -> dict[str, A
             if reply
             else None
         ),
-        "reactions": [],
+        "reactions": reaction_summary(db, "message", str(message.id), viewer.id),
         "created_at": message.created_at,
     }
 
@@ -138,6 +235,80 @@ def _get_accessible_thread(db: Session, chat_id: int, viewer: User) -> ChatThrea
     if thread is None or not _can_access(thread, viewer):
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Chat not found.")
     return thread
+
+
+@ws_router.websocket("/api/ws")
+async def chat_socket(websocket: WebSocket) -> None:
+    if not _origin_allowed(websocket):
+        await websocket.close(code=4003, reason="Origin not allowed")
+        return
+
+    def load_user() -> User | None:
+        with SessionLocal() as db:
+            user = user_from_token(db, websocket.cookies.get(settings.cookie_name))
+            if user is not None:
+                db.expunge_all()
+            return user
+
+    user = await run_in_threadpool(load_user)
+    if user is None:
+        await websocket.close(code=4003, reason="Please sign in")
+        return
+
+    await websocket.accept()
+    client = ChatSocketClient(user, websocket)
+    chat_hub.connect(client)
+    await chat_hub.send(
+        client,
+        {
+            "type": "welcome",
+            "bloom_id": user.bloom_id,
+        },
+    )
+
+    try:
+        while True:
+            raw = await websocket.receive_text()
+            if len(raw) > 64 * 1024:
+                continue
+            try:
+                payload = json.loads(raw)
+            except json.JSONDecodeError:
+                continue
+            if not isinstance(payload, dict):
+                continue
+
+            kind = payload.get("type")
+            if kind == "ping":
+                await chat_hub.send(client, {"type": "pong"})
+            elif kind == "subscribe" and isinstance(payload.get("channel"), str):
+                channel = payload["channel"]
+                if await chat_hub.subscribe(client, channel):
+                    await chat_hub.send(
+                        client,
+                        {"type": "subscribed", "channel": channel},
+                    )
+            elif kind == "unsubscribe" and isinstance(payload.get("channel"), str):
+                await chat_hub.unsubscribe(client, payload["channel"])
+            elif kind == "typing" and isinstance(payload.get("chatId"), int):
+                chat_id = payload["chatId"]
+                channel = f"chat:{chat_id}"
+                if channel in client.channels:
+                    await chat_hub.broadcast_channel(
+                        channel,
+                        {
+                            "type": "chat:typing",
+                            "chatId": chat_id,
+                            "bloom_id": user.bloom_id,
+                            "display_name": user.display_name,
+                            "active": bool(payload.get("active", True)),
+                        },
+                        exclude_user_id=user.id,
+                    )
+    except WebSocketDisconnect:
+        pass
+    finally:
+        await chat_hub.disconnect(client)
 
 
 @router.get("")
@@ -239,7 +410,7 @@ def list_messages(
 
 
 @router.post("/{chat_id}/messages", status_code=status.HTTP_201_CREATED)
-def send_message(
+async def send_message(
     chat_id: int,
     body: ChatMessageIn,
     viewer: User = Depends(current_user),
@@ -280,11 +451,30 @@ def send_message(
     if membership is not None:
         membership.last_read_message_id = message.id
     db.commit()
-    return _message_out(db, message, viewer)
+    base_out = _message_out(db, message, viewer)
+    recipient_out = {**base_out, "is_you": False}
+    await chat_hub.broadcast_channel(
+        f"chat:{thread.id}",
+        {"type": "chat:message", "chatId": thread.id, "message": recipient_out},
+        exclude_user_id=viewer.id,
+    )
+    if thread.type != "studio":
+        for member in thread.memberships:
+            if member.user_id == viewer.id:
+                continue
+            await chat_hub.send_to_user(
+                member.user_id,
+                {
+                    "type": "chat:notify",
+                    "chatId": thread.id,
+                    "message": recipient_out,
+                },
+            )
+    return base_out
 
 
 @router.post("/{chat_id}/read")
-def mark_read(chat_id: int, viewer: User = Depends(current_user), db: Session = Depends(get_db)) -> dict[str, Any]:
+async def mark_read(chat_id: int, viewer: User = Depends(current_user), db: Session = Depends(get_db)) -> dict[str, Any]:
     thread = _get_accessible_thread(db, chat_id, viewer)
     last_id = db.scalar(
         select(func.max(ChatMessage.id)).where(ChatMessage.chat_id == thread.id)
@@ -293,6 +483,16 @@ def mark_read(chat_id: int, viewer: User = Depends(current_user), db: Session = 
     if membership is not None:
         membership.last_read_message_id = last_id
         db.commit()
+    await chat_hub.broadcast_channel(
+        f"chat:{thread.id}",
+        {
+            "type": "chat:read",
+            "chatId": thread.id,
+            "bloom_id": viewer.bloom_id,
+            "last_read_id": last_id,
+        },
+        exclude_user_id=viewer.id,
+    )
     return {"ok": True, "last_read_id": last_id}
 
 

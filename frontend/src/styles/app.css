@@ -1031,9 +1031,19 @@ input[type="range"]::-moz-range-thumb {
 
 .cam {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 360px;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 360px);
   gap: 32px;
   align-items: start;
+}
+
+.cam > .stack,
+.cam > .sheet {
+  min-width: 0;
+}
+
+.cam .viewfinder {
+  width: 100%;
+  max-width: 720px;
 }
 
 .viewfinder {

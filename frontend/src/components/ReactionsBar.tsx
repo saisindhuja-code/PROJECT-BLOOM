@@ -44,7 +44,9 @@ export function ReactionsBar({
     if (busy) return;
     setBusy(true);
     try {
+      const current = reactions.find((reaction) => reaction.emoji === emoji);
       const res = await api<{ reactions: ReactionCount[] }>("/api/reactions", {
+        method: current?.reacted ? "DELETE" : "POST",
         body: { target_type: targetType, target_id: idStr, emoji },
       });
       setReactions(res.reactions);

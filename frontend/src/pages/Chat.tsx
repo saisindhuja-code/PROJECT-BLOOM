@@ -128,10 +128,20 @@ export function ChatPage({ id }: { id?: number }) {
         );
       } else if (ev.type === "chat:reaction" && ev.chatId === activeId) {
         const messageId = Number(ev.messageId);
-        const updatedReactions = ev.reactions as ChatMessage["reactions"] | undefined;
+        const updatedReactions = ev.reactions as Array<{ emoji: string; count: number }> | undefined;
         if (updatedReactions) {
           setMessages((list) =>
-            list.map((m) => (m.id === messageId ? { ...m, reactions: updatedReactions } : m)),
+            list.map((m) =>
+              m.id === messageId
+                ? {
+                    ...m,
+                    reactions: updatedReactions.map((reaction) => ({
+                      ...reaction,
+                      reacted: m.reactions.some((current) => current.emoji === reaction.emoji && current.reacted),
+                    })),
+                  }
+                : m,
+            ),
           );
         }
       } else if (ev.type === "chat:typing" && ev.chatId === activeId) {
