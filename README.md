@@ -1,5 +1,7 @@
 # bloom 2.0
 
+Off campus code :PEB8FM
+
 Grow a flower from a word, photograph it with the look of an old camera, layer it in a scrapbook, share it live in Bloom Chat, and collaborate with friends.
 
 Bloom started as a Python Turtle program (`legacy/bloom_turtle.py`, kept intact). The `"classic"` petal style preserves the exact Python Turtle geometry, rings, stem arcs, leaves, and floating hearts — alongside Bloom 2.0 creative and social upgrades.
