@@ -18,7 +18,7 @@ import {
   IconUpload,
   IconX,
 } from "../components/Icons";
-import { ReactionsBar } from "../components/ReactionsBar";
+import { addMessageHeart, ReactionsBar } from "../components/ReactionsBar";
 import { Avatar, Empty, Loading, Modal, SignInNeeded, formatDate } from "../components/ui";
 import { normalizeRecipe, type FlowerRecipe } from "../flower/recipe";
 import { api, errorMessage, mediaUrl, uploadImage, type ChatMessage, type ChatThread } from "../lib/api";
@@ -288,6 +288,15 @@ export function ChatPage({ id }: { id?: number }) {
     }
   };
 
+  const heartMessage = async (messageId: number) => {
+    try {
+      const reactions = await addMessageHeart(messageId);
+      setMessages((list) => list.map((message) => (message.id === messageId ? { ...message, reactions } : message)));
+    } catch (e) {
+      toast(errorMessage(e), "error");
+    }
+  };
+
   const dmPartner = activeThread?.type === "dm" ? activeThread.members.find((m) => !m.is_you) : null;
 
   return (
@@ -415,7 +424,14 @@ export function ChatPage({ id }: { id?: number }) {
                   messages.map((m) => {
                     const flower = m.flower_recipe ? normalizeRecipe(m.flower_recipe) : null;
                     return (
-                      <article key={m.id} className={`chat-bubble${m.is_you ? " you" : ""}`}>
+                      <article
+                        key={m.id}
+                        className={`chat-bubble${m.is_you ? " you" : ""}`}
+                        onDoubleClick={(event) => {
+                          if ((event.target as HTMLElement).closest("button, a, input, textarea")) return;
+                          void heartMessage(m.id);
+                        }}
+                      >
                         <div className="bubble-head">
                           <strong>{m.is_you ? "You" : m.sender.display_name}</strong>
                           <span className="muted small">{formatDate(m.created_at)}</span>
@@ -468,7 +484,7 @@ export function ChatPage({ id }: { id?: number }) {
                           </div>
                         )}
                         <div className="bubble-foot">
-                          <ReactionsBar targetType="message" targetId={m.id} initial={m.reactions} compact />
+                          <ReactionsBar targetType="message" targetId={m.id} initial={m.reactions} compact toggleable />
                           <button type="button" className="btn small quiet" onClick={() => setReplyTo(m)}>
                             Reply
                           </button>

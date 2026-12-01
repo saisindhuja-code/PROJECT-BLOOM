@@ -4,7 +4,8 @@
  * (a shared countdown) or just you. Nothing is saved until you confirm.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { IconJournal, IconMic, IconMicOff, IconVideo, IconVideoOff } from "../components/Icons";
+import { IconChat, IconJournal, IconMic, IconMicOff, IconVideo, IconVideoOff } from "../components/Icons";
+import { LiveChatDrawer } from "../components/LiveChatDrawer";
 import { RecipePicker } from "../components/RecipePicker";
 import { SaveDialog, isoFromLocalInput, type SaveDetails } from "../components/SaveDialog";
 import { Loading, SignInNeeded } from "../components/ui";
@@ -63,6 +64,7 @@ export function LiveRoomPage({ id }: { id: string }) {
   const [countdown, setCountdown] = useState(0);
   const [images, setImages] = useState<Map<number, HTMLImageElement>>(new Map());
   const [preview, setPreview] = useState<Blob | null>(null);
+  const [liveChatOpen, setLiveChatOpen] = useState(false);
   const session = useRef<LiveSession | null>(null);
   const localVideo = useRef<HTMLVideoElement>(null);
   const remoteVideo = useRef<HTMLVideoElement>(null);
@@ -374,6 +376,14 @@ export function LiveRoomPage({ id }: { id: string }) {
           <span className={`status-pill ${pillClass}`} role="status" aria-live="polite">
             <span className="dot" /> {STATUS_TEXT[status].toUpperCase()}
           </span>
+          <button
+            type="button"
+            className="btn small quiet"
+            aria-expanded={liveChatOpen}
+            onClick={() => setLiveChatOpen((open) => !open)}
+          >
+            <IconChat /> {liveChatOpen ? "Hide chat" : "Chat"}
+          </button>
           <button type="button" className="btn small quiet" onClick={() => navigate("/live")}>
             Leave
           </button>
@@ -516,6 +526,14 @@ export function LiveRoomPage({ id }: { id: string }) {
           </div>
         </aside>
       </div>
+
+      {liveChatOpen && (
+        <LiveChatDrawer
+          friendBloomId={room.friend.bloom_id}
+          friendName={room.friend.display_name}
+          onClose={() => setLiveChatOpen(false)}
+        />
+      )}
 
       {preview && (
         <SaveDialog

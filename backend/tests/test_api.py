@@ -396,8 +396,21 @@ class BloomApiTest(unittest.TestCase):
                     reaction_event = recv(alice_ws)
                     self.assertEqual(reaction_event["type"], "chat:reaction")
                     self.assertEqual(reaction_event["messageId"], sent.json()["id"])
+                    heart = bob.post(
+                        "/api/reactions",
+                        json={"target_type": "message", "target_id": str(sent.json()["id"]), "emoji": "❤️"},
+                    )
+                    self.assertTrue(heart.json()["added"])
+                    self.assertIn(
+                        {"emoji": "❤️", "count": 1, "reacted": True},
+                        heart.json()["reactions"],
+                    )
+                    heart_event = recv(alice_ws)
+                    self.assertEqual(heart_event["type"], "chat:reaction")
+                    self.assertIn({"emoji": "❤️", "count": 1}, heart_event["reactions"])
                     with_reaction = bob.get(f"/api/chats/{thread['id']}/messages").json()[0]
-                    self.assertEqual(with_reaction["reactions"], [{"emoji": "🌸", "count": 1, "reacted": True}])
+                    self.assertIn({"emoji": "❤️", "count": 1, "reacted": True}, with_reaction["reactions"])
+                    self.assertIn({"emoji": "🌸", "count": 1, "reacted": True}, with_reaction["reactions"])
                     duplicate = bob.post(
                         "/api/reactions",
                         json={"target_type": "message", "target_id": str(sent.json()["id"]), "emoji": "🌸"},
@@ -411,7 +424,18 @@ class BloomApiTest(unittest.TestCase):
                     )
                     self.assertEqual(removed.status_code, 200, removed.text)
                     self.assertTrue(removed.json()["removed"])
-                    self.assertEqual(removed.json()["reactions"], [])
+                    self.assertEqual(removed.json()["reactions"], [{"emoji": "❤️", "count": 1, "reacted": True}])
+                    removal_event = recv(alice_ws)
+                    self.assertEqual(removal_event["type"], "chat:reaction")
+                    self.assertEqual(removal_event["reactions"], [{"emoji": "❤️", "count": 1}])
+                    remove_heart = bob.request(
+                        "DELETE",
+                        "/api/reactions",
+                        headers=HEADERS,
+                        json={"target_type": "message", "target_id": str(sent.json()["id"]), "emoji": "❤️"},
+                    )
+                    self.assertTrue(remove_heart.json()["removed"])
+                    self.assertEqual(remove_heart.json()["reactions"], [])
                     removal_event = recv(alice_ws)
                     self.assertEqual(removal_event["type"], "chat:reaction")
                     self.assertEqual(removal_event["reactions"], [])

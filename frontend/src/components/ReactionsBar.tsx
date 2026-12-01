@@ -5,22 +5,33 @@ import { useEffect, useState } from "react";
 import { api, errorMessage, type ReactionCount } from "../lib/api";
 import { useSession } from "../lib/session";
 
-const EMOJIS = ["🌸", "♡", "✨", "🌿", "📷", "💫"];
+const EMOJIS = ["🌸", "♡", "✨", "🌿", "📷", "💫", "❤️"];
+
+export async function addMessageHeart(messageId: number): Promise<ReactionCount[]> {
+  const result = await api<{ reactions: ReactionCount[] }>("/api/reactions", {
+    method: "POST",
+    body: { target_type: "message", target_id: String(messageId), emoji: "❤️" },
+  });
+  return result.reactions;
+}
 
 export function ReactionsBar({
   targetType,
   targetId,
   initial,
   compact = false,
+  toggleable = false,
 }: {
   targetType: "entry" | "project" | "message" | "design";
   targetId: string | number;
   initial?: ReactionCount[];
   compact?: boolean;
+  toggleable?: boolean;
 }) {
   const { user, toast } = useSession();
   const [reactions, setReactions] = useState<ReactionCount[]>(initial ?? []);
   const [busy, setBusy] = useState(false);
+  const [expanded, setExpanded] = useState(false);
   const idStr = String(targetId);
 
   useEffect(() => {
@@ -39,6 +50,10 @@ export function ReactionsBar({
   }, [user, targetType, idStr, initial]);
 
   if (!user) return null;
+
+  const visibleEmojis = toggleable && !expanded
+    ? reactions.filter((reaction) => reaction.count > 0).map((reaction) => reaction.emoji)
+    : EMOJIS;
 
   const toggle = async (emoji: string) => {
     if (busy) return;
@@ -59,7 +74,7 @@ export function ReactionsBar({
 
   return (
     <div className={`reactions-bar${compact ? " compact" : ""}`} role="group" aria-label="Reactions">
-      {EMOJIS.map((emoji) => {
+      {visibleEmojis.map((emoji) => {
         const hit = reactions.find((r) => r.emoji === emoji);
         return (
           <button
@@ -75,6 +90,17 @@ export function ReactionsBar({
           </button>
         );
       })}
+      {toggleable && (
+        <button
+          type="button"
+          className="reaction-toggle"
+          aria-expanded={expanded}
+          aria-label={expanded ? "Hide reaction options" : "Add a reaction"}
+          onClick={() => setExpanded((open) => !open)}
+        >
+          {expanded ? "Done" : "＋"}
+        </button>
+      )}
     </div>
   );
 }

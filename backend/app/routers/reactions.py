@@ -18,7 +18,7 @@ from ..security import current_user
 router = APIRouter(prefix="/api/reactions", tags=["reactions"])
 
 ReactionTarget = Literal["entry", "project", "message", "design"]
-ALLOWED_EMOJIS = {"🌸", "♡", "✨", "🌿", "📷", "💫"}
+ALLOWED_EMOJIS = {"🌸", "♡", "✨", "🌿", "📷", "💫", "❤️"}
 
 
 class ReactionIn(BaseModel):
