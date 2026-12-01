@@ -1,7 +1,7 @@
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 
-// Runs cleanly under root server.ts middleware mode on port 3000 (or standalone Vite on 3000).
+// Vite serves the frontend locally and proxies API/WebSocket requests to FastAPI.
 export default defineConfig({
   plugins: [react()],
   server: {
@@ -9,6 +9,13 @@ export default defineConfig({
     port: 3000,
     allowedHosts: true,
     hmr: false,
+    proxy: {
+      "/api": {
+        target: "http://127.0.0.1:8000",
+        changeOrigin: true,
+        ws: true,
+      },
+    },
   },
   build: {
     target: "es2021",

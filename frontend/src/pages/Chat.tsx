@@ -1,8 +1,8 @@
 /**
  * Phase 4 & 9: Unified Bloom Chat (3-Column Responsive Workspace)
  *   - Left: Thread list (All / DMs / Groups / Studio / Projects), Search, + New DM, + New Group
- *   - Center: Live WS conversation stream, typing indicator, reply quotes, interactive flower cards
- *             ("Grow in Studio", "Use in Cam", "Save to Journal"), emoji reactions, & image attachments
+ *   - Center: Refreshed conversation, reply quotes, interactive flower cards
+ *             ("Grow in Studio", "Use in Cam", "Save to Journal"), and image attachments
  *   - Right: Context drawer with Members, Online dots, Shared Flowers & Media gallery, and quick collab links
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -86,6 +86,12 @@ export function ChatPage({ id }: { id?: number }) {
   useEffect(() => {
     if (!user || !activeId) return;
     let cancelled = false;
+    const refreshMessages = () => {
+      if (document.visibilityState !== "visible") return;
+      api<ChatMessage[]>(`/api/chats/${activeId}/messages`)
+        .then((msgs) => !cancelled && setMessages(msgs))
+        .catch((e) => !cancelled && toast(errorMessage(e), "error"));
+    };
     setLoadingMessages(true);
     setTypingBy(null);
     api<ChatMessage[]>(`/api/chats/${activeId}/messages`)
@@ -99,9 +105,11 @@ export function ChatPage({ id }: { id?: number }) {
       })
       .catch((e) => !cancelled && toast(errorMessage(e), "error"))
       .finally(() => !cancelled && setLoadingMessages(false));
+    const pollTimer = window.setInterval(refreshMessages, 5000);
 
     return () => {
       cancelled = true;
+      window.clearInterval(pollTimer);
     };
   }, [user, activeId, refreshInbox, toast]);
 

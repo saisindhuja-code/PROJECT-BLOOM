@@ -1,6 +1,6 @@
 """
-Settings come from environment variables (or a .env file in the backend
-folder). Nothing secret is hard-coded. See .env.example for every option.
+Settings come from environment variables or the environment-specific
+backend/.env.local and backend/.env.production files. Nothing secret is hard-coded.
 """
 
 from __future__ import annotations
@@ -20,7 +20,15 @@ BACKEND_DIR = Path(__file__).resolve().parent.parent
 log = logging.getLogger("bloom")
 
 if load_dotenv is not None:
-    load_dotenv(BACKEND_DIR / ".env")
+    env_file = os.getenv("BLOOM_ENV_FILE", "").strip()
+    if env_file:
+        candidate = Path(env_file)
+        load_dotenv(candidate if candidate.is_absolute() else BACKEND_DIR / candidate, override=False)
+    else:
+        env_name = os.getenv("BLOOM_ENV", "development").strip().lower()
+        if env_name in {"development", "production"}:
+            env_file_name = ".env.local" if env_name == "development" else ".env.production"
+            load_dotenv(BACKEND_DIR / env_file_name, override=False)
 
 
 def _list(value: str | None) -> list[str]:
@@ -80,6 +88,7 @@ class Settings:
     turn_shared_secret: str
     frontend_dist: Path
     storage_backend: str
+    google_client_id: str
     cookie_name: str = field(default="bloom_session")
 
 
@@ -101,7 +110,12 @@ def load_settings() -> Settings:
         database_url=database_url,
         media_dir=media_dir,
         secret_key=_secret_key(env, data_dir),
-        allowed_origins=_list(os.getenv("BLOOM_ALLOWED_ORIGINS", "http://localhost:5173,http://127.0.0.1:5173")),
+        allowed_origins=_list(
+            os.getenv(
+                "BLOOM_ALLOWED_ORIGINS",
+                "http://localhost:3000,http://127.0.0.1:3000,http://localhost:5173,http://127.0.0.1:5173",
+            )
+        ),
         cookie_secure=_bool(os.getenv("BLOOM_COOKIE_SECURE"), env == "production"),
         session_days=int(os.getenv("BLOOM_SESSION_DAYS", "30")),
         max_upload_mb=int(os.getenv("BLOOM_MAX_UPLOAD_MB", "20")),
@@ -113,6 +127,7 @@ def load_settings() -> Settings:
         turn_shared_secret=os.getenv("TURN_SHARED_SECRET", ""),
         frontend_dist=_resolve(os.getenv("BLOOM_FRONTEND_DIST", "../frontend/dist")),
         storage_backend=os.getenv("BLOOM_STORAGE", "local").strip().lower(),
+        google_client_id=os.getenv("GOOGLE_CLIENT_ID", "").strip(),
     )
 
 

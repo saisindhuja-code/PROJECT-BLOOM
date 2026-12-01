@@ -3,13 +3,17 @@ __pycache__/
 *.pyc
 backend/.venv/
 backend/.env
+backend/.env.local
+backend/.env.production
 backend/data/
+backend/backups/
 
 # Node
 frontend/node_modules/
 frontend/dist/
 frontend/public/mediapipe/
 frontend/.env.local
+frontend/.env.production
 
 # Editors / OS
 .vscode/

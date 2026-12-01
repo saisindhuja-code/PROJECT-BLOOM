@@ -95,6 +95,10 @@ class LoginIn(BaseModel):
     password: str = Field(max_length=200)
 
 
+class GoogleLoginIn(BaseModel):
+    credential: str = Field(min_length=1, max_length=8192)
+
+
 class UserOut(BaseModel):
     id: int
     bloom_id: str

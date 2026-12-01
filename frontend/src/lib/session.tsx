@@ -37,6 +37,7 @@ interface SessionValue {
   refreshInbox: () => void;
   refreshNotifications: () => void;
   signIn: (username: string, password: string) => Promise<void>;
+  signInWithGoogle: (credential: string) => Promise<void>;
   signUp: (username: string, displayName: string, password: string) => Promise<void>;
   signOut: () => Promise<void>;
   useThisDevice: () => void;
@@ -191,6 +192,14 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     writeStorage(DEVICE_KEY, null);
   }, []);
 
+  const signInWithGoogle = useCallback(async (credential: string) => {
+    const me = await api<User>("/api/auth/google", { body: { credential } });
+    setUserState(me);
+    setServerOnline(true);
+    setDeviceChoice(false);
+    writeStorage(DEVICE_KEY, null);
+  }, []);
+
   const signUp = useCallback(async (username: string, displayName: string, password: string) => {
     const me = await api<User>("/api/auth/register", { body: { username, display_name: displayName, password } });
     setUserState(me);
@@ -243,6 +252,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       refreshInbox,
       refreshNotifications,
       signIn,
+      signInWithGoogle,
       signUp,
       signOut,
       useThisDevice,
@@ -269,6 +279,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       refreshInbox,
       refreshNotifications,
       signIn,
+      signInWithGoogle,
       signUp,
       signOut,
       useThisDevice,

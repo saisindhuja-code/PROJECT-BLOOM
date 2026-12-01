@@ -13,10 +13,14 @@ import os
 import shutil
 import tempfile
 import unittest
+from unittest.mock import patch
 
 TEMP = tempfile.mkdtemp(prefix="bloom-test-")
 os.environ["BLOOM_DATA_DIR"] = TEMP
 os.environ["BLOOM_SECRET_KEY"] = "test-secret-key-that-is-long-enough-123456"
+os.environ["BLOOM_ENV"] = "testing"
+os.environ["BLOOM_ALLOWED_ORIGINS"] = "http://localhost:5173,http://127.0.0.1:5173"
+os.environ.pop("BLOOM_ENV_FILE", None)
 os.environ.pop("DATABASE_URL", None)
 
 from fastapi.testclient import TestClient  # noqa: E402
@@ -342,6 +346,78 @@ class BloomApiTest(unittest.TestCase):
         # removing a friend
         self.assertEqual(a.delete(f"/api/friends/{me_b['bloom_id']}").status_code, 204)
         self.assertEqual(a.get("/api/friends").json()["friends"], [])
+
+    def test_05_chat_and_google_sign_in(self) -> None:
+        alice, _ = self.client("chatalice", "Alice")
+        bob, bob_user = self.client("chatbob", "Bob")
+        stranger, _ = self.client("chatstranger", "Stranger")
+
+        request = alice.post("/api/friends/requests", json={"bloom_id": bob_user["bloom_id"]})
+        self.assertEqual(request.status_code, 201)
+        request_id = bob.get("/api/friends").json()["incoming"][0]["request_id"]
+        self.assertEqual(bob.post(f"/api/friends/requests/{request_id}/accept").status_code, 200)
+
+        created = alice.post("/api/chats/dm", json={"bloom_id": bob_user["bloom_id"]})
+        self.assertEqual(created.status_code, 201, created.text)
+        thread = created.json()
+        self.assertEqual(thread["type"], "dm")
+        self.assertEqual(thread["title"], "Bob")
+        self.assertEqual(alice.post("/api/chats/dm", json={"bloom_id": bob_user["bloom_id"]}).json()["id"], thread["id"])
+        self.assertEqual(stranger.get(f"/api/chats/{thread['id']}/messages").status_code, 404)
+
+        shared_photo = self.upload(alice)
+        sent = alice.post(
+            f"/api/chats/{thread['id']}/messages",
+            json={"text": "Hi Bob", "media_id": shared_photo["id"]},
+        )
+        self.assertEqual(sent.status_code, 201, sent.text)
+        received = bob.get(f"/api/chats/{thread['id']}/messages")
+        self.assertEqual(received.status_code, 200)
+        self.assertEqual(received.json()[0]["text"], "Hi Bob")
+        self.assertEqual(received.json()[0]["sender"]["display_name"], "Alice")
+        self.assertFalse(received.json()[0]["is_you"])
+        self.assertEqual(bob.get(received.json()[0]["media_url"]).status_code, 200)
+        self.assertEqual(stranger.get(received.json()[0]["media_url"]).status_code, 404)
+        self.assertEqual(bob.post(f"/api/chats/{thread['id']}/read").json()["ok"], True)
+        self.assertEqual(next(t for t in bob.get("/api/chats").json() if t["id"] == thread["id"])["unread"], 0)
+        self.assertEqual(alice.post(f"/api/chats/{thread['id']}/messages", json={"text": " "}).status_code, 422)
+        self.assertEqual(alice.post("/api/chats/dm", json={"bloom_id": stranger.get("/api/auth/me").json()["bloom_id"]}).status_code, 403)
+
+        group = alice.post(
+            "/api/chats/group",
+            json={"title": "Friends", "member_bloom_ids": [bob_user["bloom_id"]]},
+        )
+        self.assertEqual(group.status_code, 201, group.text)
+        self.assertEqual(len(group.json()["members"]), 2)
+
+        identity = {
+            "sub": "google-subject-123",
+            "email": "google@example.com",
+            "email_verified": True,
+            "name": "Google Bloom",
+        }
+        google_client = TestClient(app, headers=HEADERS)
+        with patch("app.routers.auth.verify_google_credential", return_value=identity):
+            first = google_client.post("/api/auth/google", json={"credential": "test-token"})
+            self.assertEqual(first.status_code, 200, first.text)
+            self.assertEqual(first.json()["display_name"], "Google Bloom")
+            self.assertEqual(google_client.get("/api/auth/me").json()["id"], first.json()["id"])
+            second = google_client.post("/api/auth/google", json={"credential": "test-token"})
+            self.assertEqual(second.json()["id"], first.json()["id"])
+            self.assertEqual(
+                google_client.post(
+                    "/api/auth/login",
+                    json={"username": first.json()["username"], "password": "no-password"},
+                ).status_code,
+                401,
+            )
+
+        with patch(
+            "app.routers.auth.verify_google_credential",
+            return_value={**identity, "email_verified": False},
+        ):
+            rejected = TestClient(app, headers=HEADERS).post("/api/auth/google", json={"credential": "test-token"})
+            self.assertEqual(rejected.status_code, 401)
 
 
 if __name__ == "__main__":

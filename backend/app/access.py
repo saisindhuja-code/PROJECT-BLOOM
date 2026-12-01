@@ -7,6 +7,8 @@ from sqlalchemy import and_, or_, select
 from sqlalchemy.orm import Session
 
 from .models import (
+    ChatMembership,
+    ChatMessage,
     Contribution,
     Friendship,
     LiveCapture,
@@ -96,4 +98,11 @@ def can_view_media(db: Session, media: Media, user: User) -> bool:
             or_(LiveRoom.host_id == user.id, LiveRoom.guest_id == user.id),
         )
     )
-    return capture is not None
+    if capture is not None:
+        return True
+    shared_in_chat = db.scalar(
+        select(ChatMessage.id)
+        .join(ChatMembership, ChatMembership.thread_id == ChatMessage.chat_id)
+        .where(ChatMessage.media_id == media.id, ChatMembership.user_id == user.id)
+    )
+    return shared_in_chat is not None

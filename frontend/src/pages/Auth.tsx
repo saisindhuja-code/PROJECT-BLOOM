@@ -1,12 +1,99 @@
-import { useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { FlowerPreview } from "../components/FlowerPreview";
-import { errorMessage } from "../lib/api";
+import { api, errorMessage } from "../lib/api";
 import { Link, useRouter } from "../lib/router";
 import { useSession } from "../lib/session";
 import { localStore } from "../lib/store";
 
+interface GoogleCredentialResponse {
+  credential?: string;
+}
+
+interface GoogleIdentityApi {
+  initialize(options: { client_id: string; callback: (response: GoogleCredentialResponse) => void }): void;
+  renderButton(
+    parent: HTMLElement,
+    options: { theme: "outline"; size: "large"; text: "continue_with"; shape: "rectangular"; width: string },
+  ): void;
+}
+
+declare global {
+  interface Window {
+    google?: { accounts: { id: GoogleIdentityApi } };
+  }
+}
+
+const GOOGLE_IDENTITY_SCRIPT = "https://accounts.google.com/gsi/client";
+let googleScriptLoad: Promise<void> | null = null;
+
+function loadGoogleIdentity(): Promise<void> {
+  if (window.google?.accounts.id) return Promise.resolve();
+  if (!googleScriptLoad) {
+    googleScriptLoad = new Promise((resolve, reject) => {
+      const script = document.createElement("script");
+      script.src = GOOGLE_IDENTITY_SCRIPT;
+      script.async = true;
+      script.defer = true;
+      script.onload = () => resolve();
+      script.onerror = () => {
+        googleScriptLoad = null;
+        reject(new Error("Google sign-in couldn't load."));
+      };
+      document.head.appendChild(script);
+    });
+  }
+  return googleScriptLoad;
+}
+
+function GoogleSignInButton({
+  clientId,
+  onCredential,
+}: {
+  clientId: string;
+  onCredential: (credential: string) => void;
+}) {
+  const buttonRef = useRef<HTMLDivElement>(null);
+  const [loadError, setLoadError] = useState("");
+
+  useEffect(() => {
+    let cancelled = false;
+    void loadGoogleIdentity()
+      .then(() => {
+        if (cancelled || !buttonRef.current || !window.google) return;
+        window.google.accounts.id.initialize({
+          client_id: clientId,
+          callback: (response) => {
+            if (response.credential) onCredential(response.credential);
+            else setLoadError("Google didn't return a sign-in credential.");
+          },
+        });
+        buttonRef.current.replaceChildren();
+        window.google.accounts.id.renderButton(buttonRef.current, {
+          theme: "outline",
+          size: "large",
+          text: "continue_with",
+          shape: "rectangular",
+          width: "320",
+        });
+      })
+      .catch((error: unknown) => {
+        if (!cancelled) setLoadError(errorMessage(error));
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [clientId, onCredential]);
+
+  return (
+    <div className="stack tight">
+      <div ref={buttonRef} />
+      {loadError && <p className="form-error" role="alert">{loadError}</p>}
+    </div>
+  );
+}
+
 export function AuthPage({ mode }: { mode: "signin" | "signup" }) {
-  const { signIn, signUp, recipe, serverOnline, useThisDevice } = useSession();
+  const { signIn, signUp, signInWithGoogle, recipe, serverOnline, useThisDevice } = useSession();
   const { navigate, query } = useRouter();
   const [username, setUsername] = useState("");
   const [displayName, setDisplayName] = useState("");
@@ -14,6 +101,45 @@ export function AuthPage({ mode }: { mode: "signin" | "signup" }) {
   const [confirm, setConfirm] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [googleClientId, setGoogleClientId] = useState<string | null | undefined>(undefined);
+
+  useEffect(() => {
+    let cancelled = false;
+    api<{ google_client_id: string | null }>("/api/auth/config")
+      .then(({ google_client_id }) => {
+        if (!cancelled) setGoogleClientId(google_client_id);
+      })
+      .catch(() => {
+        if (!cancelled) setGoogleClientId(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const finishSignIn = useCallback(async () => {
+    const counts = await localStore.counts().catch(() => ({ entries: 0, designs: 0, albums: 0 }));
+    const next = query.get("next");
+    navigate(
+      counts.entries + counts.designs > 0 ? "/account?move=1" : next && next.startsWith("/") ? next : "/journal",
+      { replace: true },
+    );
+  }, [navigate, query]);
+
+  const handleGoogleCredential = useCallback(
+    async (credential: string) => {
+      setError("");
+      setBusy(true);
+      try {
+        await signInWithGoogle(credential);
+        await finishSignIn();
+      } catch (e) {
+        setError(errorMessage(e));
+        setBusy(false);
+      }
+    },
+    [finishSignIn, signInWithGoogle],
+  );
 
   const submit = async () => {
     setError("");
@@ -25,9 +151,7 @@ export function AuthPage({ mode }: { mode: "signin" | "signup" }) {
     try {
       if (mode === "signin") await signIn(username, password);
       else await signUp(username, displayName || username, password);
-      const counts = await localStore.counts().catch(() => ({ entries: 0, designs: 0, albums: 0 }));
-      const next = query.get("next");
-      navigate(counts.entries + counts.designs > 0 ? "/account?move=1" : next && next.startsWith("/") ? next : "/journal", { replace: true });
+      await finishSignIn();
     } catch (e) {
       setError(errorMessage(e));
       setBusy(false);
@@ -91,6 +215,16 @@ export function AuthPage({ mode }: { mode: "signin" | "signup" }) {
             {busy && <span className="spinner" />} {mode === "signin" ? "Sign in" : "Create my account"}
           </button>
         </form>
+        <div className="stack tight">
+          <p className="muted small" style={{ textAlign: "center" }}>or</p>
+          {googleClientId ? (
+            <GoogleSignInButton clientId={googleClientId} onCredential={handleGoogleCredential} />
+          ) : googleClientId === null ? (
+            <p className="muted small" style={{ textAlign: "center" }}>Google sign-in isn't configured yet.</p>
+          ) : (
+            <p className="muted small" style={{ textAlign: "center" }}>Loading Google sign-in…</p>
+          )}
+        </div>
         <p className="muted small">
           {mode === "signin" ? (
             <>
