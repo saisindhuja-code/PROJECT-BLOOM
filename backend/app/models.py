@@ -6,6 +6,7 @@ from datetime import datetime, timezone
 from typing import Any
 
 from sqlalchemy import (
+    Boolean,
     JSON,
     DateTime,
     LargeBinary,
@@ -32,6 +33,16 @@ class User(Base):
     bloom_id: Mapped[str] = mapped_column(String(16), unique=True, index=True)
     username: Mapped[str] = mapped_column(String(32), unique=True, index=True)
     display_name: Mapped[str] = mapped_column(String(48))
+    bio: Mapped[str] = mapped_column(Text, default="", server_default="")
+    favorite_word: Mapped[str] = mapped_column(String(24), default="", server_default="")
+    avatar_recipe: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
+    avatar_media_id: Mapped[int | None] = mapped_column(
+        ForeignKey("media.id", ondelete="SET NULL"), nullable=True
+    )
+    profile_visibility: Mapped[str] = mapped_column(String(12), default="everyone", server_default="everyone")
+    allow_dm_from: Mapped[str] = mapped_column(String(12), default="everyone", server_default="everyone")
+    discoverable: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true")
+    show_online: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true")
     password_hash: Mapped[str | None] = mapped_column(String(255), nullable=True)
     google_sub: Mapped[str | None] = mapped_column(String(255), unique=True, index=True, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)

@@ -137,6 +137,54 @@ class BloomApiTest(unittest.TestCase):
             anon.post("/api/auth/register", json={"username": "a", "display_name": "x", "password": "short"}).status_code, 422
         )
 
+    def test_profile_fields_and_avatar_upload_persist(self) -> None:
+        owner, _ = self.client("profile_owner", "Profile Owner")
+        viewer, _ = self.client("profile_viewer", "Profile Viewer")
+        media = self.upload(owner, kind="avatar")
+        updated = owner.patch(
+            "/api/auth/me",
+            json={
+                "display_name": "Bloom Friend",
+                "bio": "Growing something lovely.",
+                "favorite_word": "petals",
+                "avatar_media_id": media["id"],
+                "privacy": {"profile_visibility": "everyone"},
+            },
+        )
+        self.assertEqual(updated.status_code, 200, updated.text)
+        profile = updated.json()
+        self.assertEqual(profile["bio"], "Growing something lovely.")
+        self.assertEqual(profile["favorite_word"], "petals")
+        self.assertEqual(profile["avatar_media_id"], media["id"])
+        self.assertEqual(profile["avatar_url"], media["url"])
+        self.assertEqual(viewer.get(media["url"]).status_code, 200)
+
+        owner.patch("/api/auth/me", json={"privacy": {"profile_visibility": "friends"}})
+        self.assertEqual(viewer.get(media["url"]).status_code, 404)
+        request = owner.post("/api/friends/requests", json={"bloom_id": viewer.get("/api/auth/me").json()["bloom_id"]})
+        self.assertEqual(request.status_code, 201, request.text)
+        request_id = viewer.get("/api/friends").json()["incoming"][0]["request_id"]
+        accepted = viewer.post(f"/api/friends/requests/{request_id}/accept")
+        self.assertEqual(accepted.status_code, 200, accepted.text)
+        self.assertEqual(viewer.get(media["url"]).status_code, 200)
+
+        private = owner.patch("/api/auth/me", json={"privacy": {"profile_visibility": "private"}})
+        self.assertEqual(private.status_code, 200, private.text)
+        self.assertEqual(viewer.get(media["url"]).status_code, 404)
+        self.assertEqual(owner.get(media["url"]).status_code, 200)
+
+        flower = owner.patch(
+            "/api/auth/me",
+            json={"avatar_media_id": None, "avatar_recipe": recipe("solstice")},
+        )
+        self.assertEqual(flower.status_code, 200, flower.text)
+        self.assertIsNone(flower.json()["avatar_media_id"])
+        self.assertEqual(flower.json()["avatar_recipe"]["word"], "solstice")
+
+        non_avatar = self.upload(owner, kind="photo")
+        rejected = owner.patch("/api/auth/me", json={"avatar_media_id": non_avatar["id"]})
+        self.assertEqual(rejected.status_code, 422)
+
     def test_02_designs_and_validation(self) -> None:
         client, _ = self.client("designer", "Designer")
         created = client.post("/api/designs", json={"title": "", "recipe": recipe("hello")})
@@ -221,7 +269,16 @@ class BloomApiTest(unittest.TestCase):
 
         # lookup by Bloom ID (also accepts lowercase / no dashes)
         found = a.get("/api/users/lookup", params={"bloom_id": me_b["bloom_id"].lower().replace("-", "")})
-        self.assertEqual(found.json(), {"bloom_id": me_b["bloom_id"], "display_name": "Bindu", "relation": "none"})
+        self.assertEqual(
+            found.json(),
+            {
+                "bloom_id": me_b["bloom_id"],
+                "display_name": "Bindu",
+                "avatar_recipe": None,
+                "avatar_url": None,
+                "relation": "none",
+            },
+        )
         self.assertNotIn("username", found.json())
         # cannot invite non-friends to anything
         self.assertEqual(

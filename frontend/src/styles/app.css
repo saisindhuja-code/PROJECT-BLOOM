@@ -439,7 +439,7 @@ em.flourish,
 
 .btn.icon {
   width: 40px;
-  padding: 0;
+  padding: 4px;
 }
 
 .btn.icon.small {
@@ -1759,6 +1759,7 @@ input[type="range"]::-moz-range-thumb {
   height: 40px;
   flex: none;
   border-radius: 50%;
+  object-fit: cover;
   display: grid;
   place-items: center;
   font-family: var(--display);
@@ -2503,13 +2504,34 @@ input[type="range"]::-moz-range-thumb {
   display: grid;
   place-items: center;
   overflow: hidden;
-  padding: 4px;
+  padding: 0;
 }
 
 .avatar-flower-preview svg {
   width: 100%;
   height: 100%;
   display: block;
+}
+
+.avatar-flower-preview.photo-avatar-preview {
+  padding: 0;
+}
+
+.avatar-flower-preview img {
+  width: 100%;
+  height: 100%;
+  display: block;
+  border-radius: inherit;
+  object-fit: cover;
+}
+
+.account-avatar-file {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
 }
 
 .profile-stats {

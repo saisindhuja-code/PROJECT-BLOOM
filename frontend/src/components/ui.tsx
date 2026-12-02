@@ -1,6 +1,7 @@
 /** Small shared UI pieces: modal, slider, toggle, toasts, empty states. */
 import { useEffect, useId, useRef, type ReactNode } from "react";
 import { useSession } from "../lib/session";
+import { mediaUrl } from "../lib/api";
 import { IconSprig, IconX } from "./Icons";
 
 export function Modal({
@@ -145,9 +146,11 @@ export function initials(name: string): string {
   return name.trim().slice(0, 1).toUpperCase() || "·";
 }
 
-export function Avatar({ name }: { name: string }) {
+export function Avatar({ name, avatarUrl }: { name: string; avatarUrl?: string | null }) {
   const hue = Array.from(name).reduce((h, ch) => (h * 31 + ch.charCodeAt(0)) % 360, 7);
   const palette = ["#e7a3b5", "#9db39a", "#d9b26f", "#b9a2e8", "#f6d3dc"];
+  const imageUrl = mediaUrl(avatarUrl);
+  if (imageUrl) return <img className="avatar" src={imageUrl} alt="" />;
   return (
     <span className="avatar" style={{ background: palette[hue % palette.length] }} aria-hidden="true">
       {initials(name)}

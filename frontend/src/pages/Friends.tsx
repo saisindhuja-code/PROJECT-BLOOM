@@ -16,6 +16,7 @@ interface FriendItem {
   bloom_id: string;
   display_name: string;
   avatar_recipe?: Record<string, unknown> | null;
+  avatar_url?: string | null;
   online?: boolean;
   since: string;
 }
@@ -210,7 +211,7 @@ export function FriendsPage() {
               <div className="stack tight">
                 {discoverResults.map((person) => (
                   <div key={person.bloom_id} className="person">
-                    <Avatar name={person.display_name} />
+                    <Avatar name={person.display_name} avatarUrl={person.avatar_url} />
                     <div className="who" style={{ cursor: "pointer" }} onClick={() => void openProfile(person.bloom_id)}>
                       <strong>
                         {person.display_name}
@@ -275,7 +276,7 @@ export function FriendsPage() {
                   <h3>Waiting for you</h3>
                   {data.incoming.map((f) => (
                     <div key={f.request_id} className="person">
-                      <Avatar name={f.display_name} />
+                      <Avatar name={f.display_name} avatarUrl={f.avatar_url} />
                       <div className="who" style={{ cursor: "pointer" }} onClick={() => void openProfile(f.bloom_id)}>
                         <strong>{f.display_name}</strong>
                         <span className="bloom-id">{f.bloom_id}</span>
@@ -327,7 +328,7 @@ export function FriendsPage() {
                       const online = Boolean(f.online || onlineFriends.has(f.bloom_id));
                       return (
                         <div key={f.bloom_id} className="person">
-                          <Avatar name={f.display_name} />
+                          <Avatar name={f.display_name} avatarUrl={f.avatar_url} />
                           <div className="who" style={{ cursor: "pointer" }} onClick={() => void openProfile(f.bloom_id)}>
                             <strong>
                               {f.display_name}
@@ -389,7 +390,7 @@ export function FriendsPage() {
                   ) : (
                     graph.following.map((u) => (
                       <div key={u.bloom_id} className="person">
-                        <Avatar name={u.display_name} />
+                        <Avatar name={u.display_name} avatarUrl={u.avatar_url} />
                         <div className="who" style={{ cursor: "pointer" }} onClick={() => void openProfile(u.bloom_id)}>
                           <strong>{u.display_name}</strong>
                           <span className="bloom-id">{u.bloom_id}</span>
@@ -409,7 +410,7 @@ export function FriendsPage() {
                       const followingBack = isFollowingId(u.bloom_id);
                       return (
                         <div key={u.bloom_id} className="person">
-                          <Avatar name={u.display_name} />
+                          <Avatar name={u.display_name} avatarUrl={u.avatar_url} />
                           <div className="who" style={{ cursor: "pointer" }} onClick={() => void openProfile(u.bloom_id)}>
                             <strong>{u.display_name}</strong>
                             <span className="bloom-id">{u.bloom_id}</span>
@@ -433,7 +434,7 @@ export function FriendsPage() {
                   <h3>Requests you sent</h3>
                   {data.outgoing.map((f) => (
                     <div key={f.request_id} className="person">
-                      <Avatar name={f.display_name} />
+                      <Avatar name={f.display_name} avatarUrl={f.avatar_url} />
                       <div className="who">
                         <strong>{f.display_name}</strong>
                         <span className="bloom-id">{f.bloom_id}</span>
@@ -462,6 +463,10 @@ export function FriendsPage() {
               {profile.avatar_recipe ? (
                 <div className="avatar-flower-preview">
                   <FlowerPreview recipe={{ ...normalizeRecipe(profile.avatar_recipe), showHearts: false, showStem: false }} framing="tight" />
+                </div>
+              ) : profile.avatar_url ? (
+                <div className="avatar-flower-preview photo-avatar-preview">
+                  <img src={profile.avatar_url} alt="" />
                 </div>
               ) : (
                 <Avatar name={profile.display_name} />

@@ -16,7 +16,7 @@ from ..storage import InvalidImage, inspect_image, storage
 
 router = APIRouter(prefix="/api/media", tags=["media"])
 
-MEDIA_KINDS = {"original", "photo", "flower", "contribution", "capture"}
+MEDIA_KINDS = {"original", "photo", "flower", "contribution", "capture", "avatar"}
 
 
 def media_out(media: Media) -> MediaOut:

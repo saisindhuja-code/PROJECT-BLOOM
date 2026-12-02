@@ -128,6 +128,8 @@ export interface User {
   bio: string;
   favorite_word: string;
   avatar_recipe: Record<string, unknown> | null;
+  avatar_media_id: number | null;
+  avatar_url: string | null;
   privacy: UserPrivacy;
   created_at: string;
 }
@@ -136,6 +138,7 @@ export interface PublicUser {
   bloom_id: string;
   display_name: string;
   avatar_recipe?: Record<string, unknown> | null;
+  avatar_url?: string | null;
   online?: boolean;
 }
 
