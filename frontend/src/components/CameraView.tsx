@@ -18,6 +18,8 @@ import { handlePosition, useOverlayGestures } from "../hooks/useOverlayGestures"
 import { IconCamera, IconFlip, IconHand, IconUpload } from "./Icons";
 
 type HandStatus = "off" | "loading" | "searching" | "tracking" | "error";
+type TorchCapabilities = MediaTrackCapabilities & { torch?: boolean };
+type TorchConstraintSet = MediaTrackConstraintSet & { torch: boolean };
 
 export function CameraView({
   recipe,
@@ -27,6 +29,7 @@ export function CameraView({
   autoStart = false,
   theme,
   onTheme,
+  mobileCameraPage = false,
 }: {
   recipe: FlowerRecipe | null;
   placement: FlowerPlacement;
@@ -36,11 +39,13 @@ export function CameraView({
   /** Live digicam filter shown on the camera (optional). */
   theme?: ThemeSettings;
   onTheme?: (theme: ThemeSettings) => void;
+  mobileCameraPage?: boolean;
 }) {
   const filter = theme ?? defaultSettings();
   const filterRef = useRef(filter);
   filterRef.current = filter;
   const filtered = filter.preset !== "natural";
+  const frame = useRef<HTMLDivElement>(null);
   const stage = useRef<HTMLDivElement>(null);
   const video = useRef<HTMLVideoElement>(null);
   const layer = useRef<HTMLCanvasElement>(null);
@@ -51,6 +56,10 @@ export function CameraView({
   const [problem, setProblem] = useState("");
   const [facing, setFacing] = useState<Facing>("user");
   const [canFlip, setCanFlip] = useState(false);
+  const [canTorch, setCanTorch] = useState(false);
+  const [torch, setTorch] = useState(false);
+  const [torchChanging, setTorchChanging] = useState(false);
+  const [frameSize, setFrameSize] = useState({ w: 0, h: 0 });
   const [aspect, setAspect] = useState(4 / 3);
   const [timer, setTimer] = useState(0);
   const [countdown, setCountdown] = useState(0);
@@ -98,9 +107,27 @@ export function CameraView({
   }, [stream]);
 
   useEffect(() => {
+    const track = stream?.getVideoTracks()[0];
+    const mobileWeb = window.matchMedia("(max-width: 860px) and (hover: none) and (pointer: coarse)").matches;
+    if (!mobileCameraPage || !mobileWeb || !track || typeof track.getCapabilities !== "function") {
+      setCanTorch(false);
+      setTorch(false);
+      return;
+    }
+    const capabilities = track.getCapabilities() as TorchCapabilities;
+    setCanTorch(Boolean(capabilities.torch));
+    setTorch(false);
+  }, [mobileCameraPage, stream]);
+
+  useEffect(() => {
     const el = stage.current;
-    if (!el) return;
-    const observer = new ResizeObserver(() => setSize({ w: el.clientWidth, h: el.clientHeight }));
+    const frameEl = frame.current;
+    if (!el || !frameEl) return;
+    const observer = new ResizeObserver(() => {
+      setFrameSize({ w: frameEl.clientWidth, h: frameEl.clientHeight });
+      setSize({ w: el.clientWidth, h: el.clientHeight });
+    });
+    observer.observe(frameEl);
     observer.observe(el);
     return () => observer.disconnect();
   }, []);
@@ -242,6 +269,21 @@ export function CameraView({
     }, 1000);
   };
 
+  const toggleTorch = async () => {
+    const track = stream?.getVideoTracks()[0];
+    if (!track || !canTorch) return;
+    const next = !torch;
+    setTorchChanging(true);
+    try {
+      await track.applyConstraints({ advanced: [{ torch: next } as TorchConstraintSet] });
+      setTorch(next);
+    } catch (error) {
+      setProblem(error instanceof Error ? error.message : "The camera flash could not be changed.");
+    } finally {
+      setTorchChanging(false);
+    }
+  };
+
   const upload = async (file: File | undefined) => {
     if (!file) return;
     if (!file.type.startsWith("image/")) {
@@ -258,39 +300,58 @@ export function CameraView({
 
   const corners = recipe && status === "live" && placement.visible && size.w ? placementCorners(recipe, placement, size) : null;
   const handleAt = corners && (hand === "off" || hand === "error") ? handlePosition(corners) : null;
+  const stageWidth = frameSize.w && frameSize.h ? Math.min(frameSize.w, frameSize.h * aspect) : 0;
+  const stageHeight = frameSize.w && frameSize.h ? Math.min(frameSize.h, frameSize.w / aspect) : 0;
 
   return (
     <div>
-      <div ref={stage} className="viewfinder" style={{ aspectRatio: String(aspect) }} tabIndex={status === "live" ? 0 : -1}>
-        <video ref={video} playsInline muted style={{ transform: mirrored ? "scaleX(-1)" : undefined, display: status === "live" ? "block" : "none" }} />
-        {filtered && status === "live" && <canvas ref={look} className="stage" aria-hidden="true" />}
-        <canvas ref={layer} className="stage" style={{ pointerEvents: "none" }} />
-        {status === "live" && <div className="grid-lines" />}
-        {handleAt && (
-          <svg width={size.w} height={size.h} style={{ position: "absolute", inset: 0, pointerEvents: "none" }}>
-            <circle cx={handleAt[0]} cy={handleAt[1]} r={10} fill="var(--cream)" stroke="var(--night)" strokeWidth={2} />
-          </svg>
-        )}
-        {status === "live" && (
-          <div className="hud">
-            <div className="hud-row">
-              <span>
-                <span className="lcd">●</span> {facing === "user" ? "FRONT" : "BACK"} · {video.current?.videoWidth ?? 0}×{video.current?.videoHeight ?? 0}
-              </span>
-              <span>
-                {hand === "tracking" && "HAND ✓"}
-                {hand === "searching" && "SHOW YOUR HAND"}
-                {hand === "loading" && "LOADING HAND MODEL…"}
-              </span>
+      <div
+        ref={frame}
+        className={`viewfinder${status === "live" ? "" : " viewfinder-idle"}`}
+        style={{ aspectRatio: String(aspect) }}
+        tabIndex={status === "live" ? 0 : -1}
+      >
+        <div
+          ref={stage}
+          className="viewfinder-stage"
+          style={{
+            aspectRatio: String(aspect),
+            width: stageWidth || "100%",
+            height: stageHeight || "100%",
+          }}
+        >
+          <video ref={video} playsInline muted style={{ transform: mirrored ? "scaleX(-1)" : undefined, display: status === "live" ? "block" : "none" }} />
+          {filtered && status === "live" && <canvas ref={look} className="stage" aria-hidden="true" />}
+          <canvas ref={layer} className="stage" style={{ pointerEvents: "none" }} />
+          {status === "live" && <div className="grid-lines" />}
+          {handleAt && (
+            <svg width={size.w} height={size.h} style={{ position: "absolute", inset: 0, pointerEvents: "none" }}>
+              <circle cx={handleAt[0]} cy={handleAt[1]} r={10} fill="var(--cream)" stroke="var(--night)" strokeWidth={2} />
+            </svg>
+          )}
+          {status === "live" && (
+            <div className="hud">
+              <div className="hud-row">
+                <span>
+                  <span className="lcd">●</span> {facing === "user" ? "FRONT" : "BACK"} · {video.current?.videoWidth ?? 0}×{video.current?.videoHeight ?? 0}
+                </span>
+                <span>
+                  {hand === "tracking" && "HAND ✓"}
+                  {hand === "searching" && "SHOW YOUR HAND"}
+                  {hand === "loading" && "LOADING HAND MODEL…"}
+                </span>
+              </div>
+              <div className="hud-row">
+                <span>{timer ? `TIMER ${timer}S` : "TIMER OFF"}</span>
+                {!(filtered && filter.dateStamp) && (
+                  <span className="lcd">{new Date().toLocaleDateString(undefined, { year: "2-digit", month: "2-digit", day: "2-digit" })}</span>
+                )}
+              </div>
             </div>
-            <div className="hud-row">
-              <span>{timer ? `TIMER ${timer}S` : "TIMER OFF"}</span>
-              {!(filtered && filter.dateStamp) && (
-                <span className="lcd">{new Date().toLocaleDateString(undefined, { year: "2-digit", month: "2-digit", day: "2-digit" })}</span>
-              )}
-            </div>
-          </div>
-        )}
+          )}
+          {countdown > 0 && <div className="countdown">{countdown}</div>}
+          <div key={flash} className={`flash-overlay${flash ? " fire" : ""}`} />
+        </div>
         {status !== "live" && (
           <div className="empty-state">
             <div>
@@ -299,10 +360,15 @@ export function CameraView({
                 <p>Waiting for camera permission…</p>
               ) : (
                 <>
-                  <p>
+                  <p className="cam-empty-copy">
                     {cameraSupported()
                       ? "Bloom Cam asks for your camera only when you press start. Nothing is recorded or sent until you save."
                       : "This browser can't open a camera here. You can still upload a photo."}
+                  </p>
+                  <p className="cam-empty-copy-short">
+                    {cameraSupported()
+                      ? "Start your camera or choose a photo. Nothing is saved until you do."
+                      : "Camera isn't available here. Choose a photo instead."}
                   </p>
                   {problem && <p className="notice error">{problem}</p>}
                 </>
@@ -320,19 +386,23 @@ export function CameraView({
             </div>
           </div>
         )}
-        {countdown > 0 && <div className="countdown">{countdown}</div>}
-        <div key={flash} className={`flash-overlay${flash ? " fire" : ""}`} />
       </div>
       <input ref={fileInput} type="file" accept="image/jpeg,image/png,image/webp" hidden onChange={(e) => void upload(e.target.files?.[0])} />
 
       {status === "live" && (
         <div className="cam-controls">
           <div className="side-tools">
-            <button type="button" className="btn small quiet" onClick={() => fileInput.current?.click()}>
-              <IconUpload /> Upload
+            <button type="button" className="btn small quiet cam-control-button" onClick={() => fileInput.current?.click()} aria-label="Upload a photo">
+              <IconUpload /><span className="cam-control-label">Upload</span>
             </button>
-            <button type="button" className="btn small quiet" onClick={() => setTimer((t) => (t === 0 ? 3 : t === 3 ? 10 : 0))}>
-              Timer {timer ? `${timer}s` : "off"}
+            <button
+              type="button"
+              className="btn small quiet cam-control-button cam-timer-button"
+              onClick={() => setTimer((t) => (t === 0 ? 3 : t === 3 ? 10 : 0))}
+              aria-label={`Timer ${timer ? `${timer} seconds` : "off"}`}
+            >
+              <span className="cam-timer-long">Timer {timer ? `${timer}s` : "off"}</span>
+              <span className="cam-timer-short">{timer ? `${timer}s` : "Off"}</span>
             </button>
           </div>
           <button type="button" className="shutter" onClick={shoot} disabled={countdown > 0} aria-label="Take photo">
@@ -341,24 +411,40 @@ export function CameraView({
           <div className="side-tools">
             <button
               type="button"
-              className="btn small quiet"
+              className="btn small quiet cam-control-button"
               aria-pressed={hand !== "off" && hand !== "error"}
               onClick={() => void toggleHand()}
               disabled={!recipe || hand === "loading"}
+              aria-label={hand === "off" || hand === "error" ? "Hold flower with hand" : "Stop hand tracking"}
             >
-              <IconHand /> {hand === "off" || hand === "error" ? "Hold with hand" : "Stop hand"}
+              <IconHand /><span className="cam-control-label">{hand === "off" || hand === "error" ? "Hold with hand" : "Stop hand"}</span>
             </button>
+            {mobileCameraPage && canTorch && (
+              <button
+                type="button"
+                className="btn small quiet cam-control-button cam-mobile-flash"
+                onClick={() => void toggleTorch()}
+                aria-pressed={torch}
+                disabled={torchChanging}
+                aria-label={torch ? "Turn flash off" : "Turn flash on"}
+              >
+                <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <path d="M13 2 4.5 13h6l-.5 9L19.5 10h-6z" />
+                </svg>
+              </button>
+            )}
             {canFlip && (
               <button
                 type="button"
-                className="btn small quiet"
+                className="btn small quiet cam-control-button"
+                aria-label="Flip camera"
                 onClick={() => {
                   const next = facing === "user" ? "environment" : "user";
                   setFacing(next);
                   void start(next);
                 }}
               >
-                <IconFlip /> Flip
+                <IconFlip /><span className="cam-control-label">Flip</span>
               </button>
             )}
           </div>
@@ -381,6 +467,7 @@ export function CameraView({
           ))}
         </div>
       )}
+      {mobileCameraPage && problem && status === "live" && <p className="notice error cam-mobile-only" role="alert" style={{ marginTop: 8 }}>{problem}</p>}
       {handError && <p className="notice" style={{ marginTop: 12 }}>{handError} You can still place the flower by dragging it.</p>}
     </div>
   );

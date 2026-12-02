@@ -408,9 +408,15 @@ export function CamPage() {
   }
 
   return (
-    <main className="page">
+    <main className={`page cam-page${photo ? "" : " cam-capture-page"}`}>
       <div className="page-head">
-        <div>
+        <div className="cam-mobile-title">
+          <button type="button" className="cam-mobile-back" onClick={() => navigate("/")} aria-label="Back to Bloom">
+            <IconArrowLeft />
+          </button>
+          <span>Bloom Cam</span>
+        </div>
+        <div className="cam-heading">
           <p className="eyebrow">02 · Bloom Cam {editing ? "· editing a journal photo" : ""}</p>
           <h1>
             {photo ? (
@@ -444,7 +450,8 @@ export function CamPage() {
                 setStripFrames([]);
               }}
             >
-              Photo strip (4)
+              <span className="cam-mode-long">Photo strip (4)</span>
+              <span className="cam-mode-short">Strip</span>
             </button>
             <button
               type="button"
@@ -454,7 +461,8 @@ export function CamPage() {
                 setStripFrames([]);
               }}
             >
-              Contact sheet (6)
+              <span className="cam-mode-long">Contact sheet (6)</span>
+              <span className="cam-mode-short">Sheet</span>
             </button>
           </div>
         ) : (
@@ -481,14 +489,17 @@ export function CamPage() {
       {!photo ? (
         <div className="cam">
           <div className="stack">
-            <CameraView
-              recipe={cameraRecipe}
-              placement={livePlacement}
-              onPlacement={onLivePlacement}
-              onCapture={onCapture}
-              theme={liveTheme}
-              onTheme={setLiveTheme}
-            />
+            <div className="cam-camera">
+              <CameraView
+                recipe={cameraRecipe}
+                placement={livePlacement}
+                onPlacement={onLivePlacement}
+                onCapture={onCapture}
+                theme={liveTheme}
+                onTheme={setLiveTheme}
+                mobileCameraPage
+              />
+            </div>
             {camMode !== "single" && (
               <div className="panel stack tight">
                 <div className="row between" style={{ alignItems: "center" }}>
