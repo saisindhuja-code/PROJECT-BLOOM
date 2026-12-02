@@ -69,6 +69,13 @@ def require_owned_media(db: Session, media_id: int | None, user: User) -> Media 
 def can_view_media(db: Session, media: Media, user: User) -> bool:
     if media.owner_id == user.id:
         return True
+    if media.kind == "avatar":
+        owner = db.scalar(select(User).where(User.avatar_media_id == media.id))
+        if owner is not None and (
+            owner.profile_visibility == "everyone"
+            or owner.profile_visibility == "friends" and are_friends(db, owner.id, user.id)
+        ):
+            return True
     # Shared through a project: the media is in someone's contribution and
     # both people are active members of that project.
     shared_projects = db.scalars(

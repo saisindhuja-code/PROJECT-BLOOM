@@ -99,12 +99,32 @@ class GoogleLoginIn(BaseModel):
     credential: str = Field(min_length=1, max_length=8192)
 
 
+class UserPrivacy(BaseModel):
+    profile_visibility: Literal["everyone", "friends", "private"]
+    allow_dm_from: Literal["everyone", "friends"]
+    discoverable: bool
+    show_online: bool
+
+
 class UserOut(BaseModel):
     id: int
     bloom_id: str
     username: str
     display_name: str
+    bio: str
+    favorite_word: str
+    avatar_recipe: dict[str, Any] | None
+    avatar_media_id: int | None
+    avatar_url: str | None
+    privacy: UserPrivacy
     created_at: datetime
+
+
+class PrivacyUpdate(BaseModel):
+    profile_visibility: Literal["everyone", "friends", "private"] | None = None
+    allow_dm_from: Literal["everyone", "friends"] | None = None
+    discoverable: bool | None = None
+    show_online: bool | None = None
 
 
 class PublicUser(BaseModel):
@@ -112,10 +132,27 @@ class PublicUser(BaseModel):
 
     bloom_id: str
     display_name: str
+    avatar_recipe: dict[str, Any] | None = None
+    avatar_url: str | None = None
 
 
 class ProfileUpdate(BaseModel):
-    display_name: str = Field(min_length=1, max_length=48)
+    display_name: str | None = Field(default=None, min_length=1, max_length=48)
+    bio: str | None = Field(default=None, max_length=240)
+    favorite_word: str | None = Field(default=None, max_length=24)
+    avatar_recipe: FlowerRecipe | None = None
+    avatar_media_id: int | None = None
+    privacy: PrivacyUpdate | None = None
+
+    @field_validator("display_name")
+    @classmethod
+    def _display_name(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        cleaned = " ".join(value.split())
+        if not cleaned:
+            raise ValueError("please add a name")
+        return cleaned
 
 
 # ---------------------------------------------------------------------------

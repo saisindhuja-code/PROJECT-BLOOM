@@ -12,6 +12,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from ..access import require_owned_media
 from ..config import settings
 from ..db import get_db
 from ..models import User
@@ -46,6 +47,17 @@ def user_out(user: User) -> UserOut:
         bloom_id=user.bloom_id,
         username=user.username,
         display_name=user.display_name,
+        bio=user.bio,
+        favorite_word=user.favorite_word,
+        avatar_recipe=user.avatar_recipe,
+        avatar_media_id=user.avatar_media_id,
+        avatar_url=f"/api/media/{user.avatar_media_id}" if user.avatar_media_id is not None else None,
+        privacy={
+            "profile_visibility": user.profile_visibility,
+            "allow_dm_from": user.allow_dm_from,
+            "discoverable": user.discoverable,
+            "show_online": user.show_online,
+        },
         created_at=user.created_at,
     )
 
@@ -156,6 +168,31 @@ def me(user: User = Depends(current_user)) -> UserOut:
 
 @router.patch("/me", response_model=UserOut)
 def update_me(body: ProfileUpdate, user: User = Depends(current_user), db: Session = Depends(get_db)) -> UserOut:
-    user.display_name = " ".join(body.display_name.split())
+    fields = body.model_fields_set
+    if body.avatar_recipe is not None and body.avatar_media_id is not None:
+        raise HTTPException(422, "Choose either a flower emblem or a profile photo.")
+    if body.display_name is not None:
+        user.display_name = " ".join(body.display_name.split())
+    if body.bio is not None:
+        user.bio = body.bio.strip()
+    if body.favorite_word is not None:
+        user.favorite_word = body.favorite_word.strip()
+    if "avatar_recipe" in fields:
+        user.avatar_recipe = body.avatar_recipe.model_dump() if body.avatar_recipe is not None else None
+        if body.avatar_recipe is not None:
+            user.avatar_media_id = None
+    if "avatar_media_id" in fields:
+        if body.avatar_media_id is not None:
+            media = require_owned_media(db, body.avatar_media_id, user)
+            if media is None or media.kind != "avatar":
+                raise HTTPException(422, "Choose a profile photo uploaded for your account.")
+            user.avatar_recipe = None
+        user.avatar_media_id = body.avatar_media_id
+    if body.privacy is not None:
+        for field in body.privacy.model_fields_set:
+            value = getattr(body.privacy, field)
+            if value is not None:
+                setattr(user, field, value)
     db.commit()
+    db.refresh(user)
     return user_out(user)

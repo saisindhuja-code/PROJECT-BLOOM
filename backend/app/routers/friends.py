@@ -9,7 +9,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import and_, or_, select
 from sqlalchemy.orm import Session
 
-from ..access import not_found
+from ..access import are_friends, not_found
 from ..db import get_db
 from ..models import Friendship, User
 from ..schemas import FriendRequestIn
@@ -18,8 +18,20 @@ from ..security import current_user, normalize_bloom_id
 router = APIRouter(prefix="/api", tags=["friends"])
 
 
-def public(user: User) -> dict[str, str]:
-    return {"bloom_id": user.bloom_id, "display_name": user.display_name}
+def public(user: User, viewer: User, db: Session) -> dict[str, Any]:
+    profile_visible = (
+        user.id == viewer.id
+        or user.profile_visibility == "everyone"
+        or user.profile_visibility == "friends" and are_friends(db, user.id, viewer.id)
+    )
+    return {
+        "bloom_id": user.bloom_id,
+        "display_name": user.display_name,
+        "avatar_recipe": user.avatar_recipe if profile_visible else None,
+        "avatar_url": f"/api/media/{user.avatar_media_id}"
+        if profile_visible and user.avatar_media_id is not None
+        else None,
+    }
 
 
 def find_by_bloom_id(db: Session, raw: str) -> User | None:
@@ -50,7 +62,7 @@ def lookup(bloom_id: str = Query(max_length=20), user: User = Depends(current_us
             relation = "friend"
         else:
             relation = "request-sent" if link.requester_id == user.id else "request-received"
-    return {**public(other), "relation": relation}
+    return {**public(other, user, db), "relation": relation}
 
 
 @router.get("/friends")
@@ -61,7 +73,7 @@ def friends(user: User = Depends(current_user), db: Session = Depends(get_db)) -
     result: dict[str, list[dict[str, Any]]] = {"friends": [], "incoming": [], "outgoing": []}
     for link in links:
         other = link.addressee if link.requester_id == user.id else link.requester
-        item = {"request_id": link.id, **public(other), "since": link.responded_at or link.created_at}
+        item = {"request_id": link.id, **public(other, user, db), "since": link.responded_at or link.created_at}
         if link.status == "accepted":
             result["friends"].append(item)
         elif link.addressee_id == user.id:
@@ -88,11 +100,11 @@ def send_request(body: FriendRequestIn, user: User = Depends(current_user), db: 
             link.status = "accepted"
             link.responded_at = datetime.now(timezone.utc)
             db.commit()
-            return {"status": "accepted", **public(other)}
+            return {"status": "accepted", **public(other, user, db)}
         raise HTTPException(status.HTTP_409_CONFLICT, "Your request is already waiting for them.")
     db.add(Friendship(requester_id=user.id, addressee_id=other.id))
     db.commit()
-    return {"status": "pending", **public(other)}
+    return {"status": "pending", **public(other, user, db)}
 
 
 def _incoming(db: Session, request_id: int, user: User) -> Friendship:
@@ -108,7 +120,7 @@ def accept(request_id: int, user: User = Depends(current_user), db: Session = De
     link.status = "accepted"
     link.responded_at = datetime.now(timezone.utc)
     db.commit()
-    return {"status": "accepted", **public(link.requester)}
+    return {"status": "accepted", **public(link.requester, user, db)}
 
 
 @router.post("/friends/requests/{request_id}/decline", status_code=status.HTTP_204_NO_CONTENT)

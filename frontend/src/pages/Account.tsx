@@ -2,12 +2,12 @@
  * Phase 2: Account, Profile customization (Bio, Favorite word, Flower Avatar),
  * Privacy settings, Password change, and Local-to-Account migration.
  */
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { FlowerPreview } from "../components/FlowerPreview";
 import { IconCopy, IconFlower } from "../components/Icons";
 import { Toggle } from "../components/ui";
 import { STUDIO_PALETTES, defaultRecipe, normalizeRecipe } from "../flower/recipe";
-import { api, errorMessage, type DmPolicy, type ProfileVisibility, type User } from "../lib/api";
+import { api, errorMessage, mediaUrl, uploadImage, type DmPolicy, type ProfileVisibility, type User } from "../lib/api";
 import { Link, useRouter } from "../lib/router";
 import { useSession } from "../lib/session";
 import { localStore, serverStore } from "../lib/store";
@@ -21,6 +21,10 @@ export function AccountPage() {
   const [bio, setBio] = useState(user?.bio ?? "");
   const [favoriteWord, setFavoriteWord] = useState(user?.favorite_word ?? "");
   const [avatarRecipe, setAvatarRecipe] = useState(user?.avatar_recipe ? normalizeRecipe(user.avatar_recipe) : null);
+  const [avatarFile, setAvatarFile] = useState<File | null>(null);
+  const [avatarPhotoRemoved, setAvatarPhotoRemoved] = useState(false);
+  const [avatarPreviewUrl, setAvatarPreviewUrl] = useState<string | null>(null);
+  const avatarInput = useRef<HTMLInputElement>(null);
   const [visibility, setVisibility] = useState<ProfileVisibility>(user?.privacy?.profile_visibility ?? "everyone");
   const [dmPolicy, setDmPolicy] = useState<DmPolicy>(user?.privacy?.allow_dm_from ?? "everyone");
   const [discoverable, setDiscoverable] = useState(user?.privacy?.discoverable ?? true);
@@ -47,17 +51,30 @@ export function AccountPage() {
     setBio(user.bio ?? "");
     setFavoriteWord(user.favorite_word ?? "");
     setAvatarRecipe(user.avatar_recipe ? normalizeRecipe(user.avatar_recipe) : null);
+    setAvatarFile(null);
+    setAvatarPhotoRemoved(false);
     setVisibility(user.privacy?.profile_visibility ?? "everyone");
     setDmPolicy(user.privacy?.allow_dm_from ?? "everyone");
     setDiscoverable(user.privacy?.discoverable ?? true);
     setShowOnline(user.privacy?.show_online ?? true);
   }, [user]);
 
+  useEffect(() => {
+    if (!avatarFile) {
+      setAvatarPreviewUrl(null);
+      return;
+    }
+    const url = URL.createObjectURL(avatarFile);
+    setAvatarPreviewUrl(url);
+    return () => URL.revokeObjectURL(url);
+  }, [avatarFile]);
+
   if (!user) return null;
 
   const saveProfile = async () => {
     setBusy(true);
     try {
+      const uploaded = avatarFile ? await uploadImage(avatarFile, "avatar", avatarFile.name) : null;
       const updated = await api<User>("/api/auth/me", {
         method: "PATCH",
         body: {
@@ -65,9 +82,12 @@ export function AccountPage() {
           bio,
           favorite_word: favoriteWord,
           avatar_recipe: avatarRecipe,
+          ...(uploaded ? { avatar_media_id: uploaded.id } : avatarPhotoRemoved ? { avatar_media_id: null } : {}),
         },
       });
       setUser(updated);
+      setAvatarFile(null);
+      setAvatarPhotoRemoved(false);
       toast("Profile saved.");
     } catch (error) {
       toast(errorMessage(error), "error");
@@ -119,6 +139,12 @@ export function AccountPage() {
   };
 
   const localTotal = counts.entries + counts.designs;
+  const selectFlowerAvatar = (recipe: typeof avatarRecipe) => {
+    setAvatarRecipe(recipe);
+    setAvatarFile(null);
+    setAvatarPhotoRemoved(true);
+  };
+  const photoPreview = avatarPreviewUrl ?? (!avatarPhotoRemoved ? mediaUrl(user.avatar_url) : null);
 
   return (
     <main className="page">
@@ -198,21 +224,50 @@ export function AccountPage() {
             </label>
 
             <div className="stack tight">
-              <span className="label">Mini-flower emblem</span>
+              <span className="label">Profile picture</span>
               <div className="row" style={{ alignItems: "center", gap: 14 }}>
-                <div className="avatar-flower-preview">
-                  {avatarRecipe ? (
+                <div className={`avatar-flower-preview${photoPreview ? " photo-avatar-preview" : ""}`}>
+                  {photoPreview ? (
+                    <img src={photoPreview} alt="Profile photo preview" />
+                  ) : avatarRecipe ? (
                     <FlowerPreview recipe={{ ...avatarRecipe, showHearts: false, showStem: false }} framing="tight" />
                   ) : (
                     <IconFlower />
                   )}
                 </div>
                 <div className="btn-row">
+                  <input
+                    ref={avatarInput}
+                    className="account-avatar-file"
+                    type="file"
+                    accept="image/jpeg,image/png,image/webp"
+                    aria-label="Choose a profile photo"
+                    onChange={(event) => {
+                      const file = event.currentTarget.files?.[0];
+                      event.currentTarget.value = "";
+                      if (!file) return;
+                      if (!["image/jpeg", "image/png", "image/webp"].includes(file.type)) {
+                        toast("Choose a JPEG, PNG, or WebP image.", "error");
+                        return;
+                      }
+                      setAvatarFile(file);
+                      setAvatarPhotoRemoved(false);
+                      setAvatarRecipe(null);
+                    }}
+                  />
+                  <button
+                    type="button"
+                    className="btn small"
+                    disabled={busy}
+                    onClick={() => avatarInput.current?.click()}
+                  >
+                    Choose photo
+                  </button>
                   {hasFlower && (
                     <button
                       type="button"
                       className="btn small"
-                      onClick={() => setAvatarRecipe(studioRecipe)}
+                      onClick={() => selectFlowerAvatar(studioRecipe)}
                     >
                       Use current Studio flower
                     </button>
@@ -222,7 +277,7 @@ export function AccountPage() {
                     className="btn small quiet"
                     onClick={() => {
                       const pick = STUDIO_PALETTES[Math.floor(Math.random() * STUDIO_PALETTES.length)];
-                      setAvatarRecipe({
+                      selectFlowerAvatar({
                         ...defaultRecipe(favoriteWord || name.split(" ")[0] || "bloom"),
                         colors: { ...pick.colors },
                       });
@@ -230,8 +285,8 @@ export function AccountPage() {
                   >
                     Quick blossom
                   </button>
-                  {avatarRecipe && (
-                    <button type="button" className="btn small quiet" onClick={() => setAvatarRecipe(null)}>
+                  {(avatarRecipe || photoPreview) && (
+                    <button type="button" className="btn small quiet" onClick={() => selectFlowerAvatar(null)}>
                       Clear
                     </button>
                   )}
