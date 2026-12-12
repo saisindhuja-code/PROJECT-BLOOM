@@ -1,6 +1,4 @@
-# bloom 2.0
-
-Off campus code :PEB8FM
+# Bloom 
 
 Grow a flower from a word, photograph it with the look of an old camera, layer it in a scrapbook, share it live in Bloom Chat, and collaborate with friends.
 
