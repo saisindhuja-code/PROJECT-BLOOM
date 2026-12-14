@@ -1,6 +1,8 @@
 """Safe, non-destructive PostgreSQL backup, restore, and verification.
 
-Run from backend/ with RENDER_DATABASE_URL and SUPABASE_DATABASE_URL set.
+Run from backend/ with RENDER_DATABASE_URL and NEON_DATABASE_URL set.
+NEON_DATABASE_URL must be Neon's direct connection string (host without "-pooler"):
+pg_restore and schema checks need a real session, not the transaction pooler.
 This script never changes or drops objects on the Render source database.
 """
 
@@ -43,6 +45,11 @@ def required_uri(variable: str) -> str:
     parsed = urlparse(value)
     if parsed.scheme not in {"postgres", "postgresql"} or not parsed.hostname or not parsed.path.strip("/"):
         raise MigrationError(f"{variable} must be a PostgreSQL connection URI.")
+    if variable == "NEON_DATABASE_URL" and "-pooler." in parsed.hostname:
+        raise MigrationError(
+            "NEON_DATABASE_URL must be Neon's direct connection string (turn off connection pooling "
+            "in the Neon Connect dialog; the host must not contain -pooler)."
+        )
     return value
 
 
@@ -340,7 +347,7 @@ def backup(args: argparse.Namespace) -> None:
 def restore(args: argparse.Namespace) -> None:
     manifest = load_manifest(args.dump.expanduser().resolve())
     source = required_uri("RENDER_DATABASE_URL")
-    target = required_uri("SUPABASE_DATABASE_URL")
+    target = required_uri("NEON_DATABASE_URL")
     assert_distinct_databases(source, target)
     verify_source_matches_backup(manifest, source)
     source_tables = set(manifest["tables"])
@@ -349,8 +356,8 @@ def restore(args: argparse.Namespace) -> None:
     if collisions:
         names = ", ".join(sorted(collisions))
         raise MigrationError(
-            "Supabase already contains tables from this backup. No changes were made. "
-            f"Use a fresh/empty Supabase project or schema; conflicts: {names}"
+            "Neon already contains tables from this backup. No changes were made. "
+            f"Use a fresh/empty Neon database or branch; conflicts: {names}"
         )
 
     run_pg_tool(
@@ -510,14 +517,14 @@ def verify_source_matches_backup(manifest: dict[str, object], source: str) -> No
 def verify(args: argparse.Namespace) -> None:
     manifest = load_manifest(args.dump.expanduser().resolve())
     source = required_uri("RENDER_DATABASE_URL")
-    target = required_uri("SUPABASE_DATABASE_URL")
+    target = required_uri("NEON_DATABASE_URL")
     assert_distinct_databases(source, target)
     verify_source_matches_backup(manifest, source)
     verify_snapshot(manifest, target)
 
 
 def migrate_target(_args: argparse.Namespace) -> None:
-    target = required_uri("SUPABASE_DATABASE_URL")
+    target = required_uri("NEON_DATABASE_URL")
     env = os.environ.copy()
     env.update(
         {
@@ -535,8 +542,8 @@ def migrate_target(_args: argparse.Namespace) -> None:
         check=False,
     )
     if completed.returncode:
-        raise MigrationError("Alembic failed on Supabase. Render was not modified.")
-    print("Alembic migrations applied to Supabase only; Render was not modified.")
+        raise MigrationError("Alembic failed on Neon. Render was not modified.")
+    print("Alembic migrations applied to Neon only; Render was not modified.")
 
 
 def main() -> int:
@@ -545,11 +552,11 @@ def main() -> int:
     backup_parser = commands.add_parser("backup", help="Create a non-overwriting Render backup")
     backup_parser.add_argument("--dump", type=Path, required=True)
     backup_parser.add_argument("--confirm-quiesced", action="store_true")
-    restore_parser = commands.add_parser("restore", help="Restore only into a Supabase target without table collisions")
+    restore_parser = commands.add_parser("restore", help="Restore only into a Neon target without table collisions")
     restore_parser.add_argument("--dump", type=Path, required=True)
     verify_parser = commands.add_parser("verify", help="Compare source/target row counts and foreign keys")
     verify_parser.add_argument("--dump", type=Path, required=True)
-    commands.add_parser("migrate", help="Apply current Alembic migrations to Supabase only")
+    commands.add_parser("migrate", help="Apply current Alembic migrations to Neon only")
     args = parser.parse_args()
     try:
         {"backup": backup, "restore": restore, "verify": verify, "migrate": migrate_target}[args.command](args)

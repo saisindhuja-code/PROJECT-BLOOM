@@ -3,7 +3,10 @@
 from __future__ import annotations
 
 import hashlib
+from functools import lru_cache
+from urllib.parse import urlparse
 
+import jwt
 from google.auth.exceptions import GoogleAuthError
 from google.auth.transport.requests import Request as GoogleRequest
 from google.oauth2 import id_token
@@ -16,7 +19,7 @@ from ..access import require_owned_media
 from ..config import settings
 from ..db import get_db
 from ..models import User
-from ..schemas import GoogleLoginIn, LoginIn, ProfileUpdate, RegisterIn, UserOut
+from ..schemas import GoogleLoginIn, LoginIn, NeonLoginIn, ProfileUpdate, RegisterIn, UserOut
 from ..security import (
     burn_password_check,
     check_login_rate,
@@ -39,6 +42,60 @@ def verify_google_credential(credential: str) -> dict[str, object]:
         return id_token.verify_oauth2_token(credential, GoogleRequest(), settings.google_client_id)
     except (ValueError, GoogleAuthError):
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Google sign-in could not be verified.") from None
+
+
+@lru_cache(maxsize=4)
+def _neon_jwks_client(jwks_url: str) -> jwt.PyJWKClient:
+    # Keys are cached in memory; PyJWKClient refetches when it sees an unknown key id.
+    return jwt.PyJWKClient(jwks_url, cache_keys=True, lifespan=3600, timeout=10)
+
+
+def verify_neon_token(token: str) -> dict[str, object]:
+    """Verify a Neon Auth JWT (EdDSA) against the branch's JWKS and issuer."""
+    if not settings.neon_auth_base_url or not settings.neon_auth_jwks_url:
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "Email sign-in is not configured.")
+    base = urlparse(settings.neon_auth_base_url)
+    issuer = f"{base.scheme}://{base.netloc}"
+    try:
+        signing_key = _neon_jwks_client(settings.neon_auth_jwks_url).get_signing_key_from_jwt(token)
+        return jwt.decode(
+            token,
+            signing_key.key,
+            algorithms=["EdDSA"],
+            issuer=issuer,
+            leeway=30,
+            options={"require": ["exp", "iat", "iss", "sub"], "verify_aud": False},
+        )
+    except jwt.PyJWKClientConnectionError:
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "Can't reach Neon Auth right now. Try again.") from None
+    except jwt.PyJWTError:
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Your sign-in could not be verified.") from None
+
+
+def _external_user(db: Session, column, external_id: str, username_prefix: str, display_name: str) -> User:
+    """Find the Bloom account linked to an outside identity, creating it on first sign-in."""
+    user = db.scalar(select(User).where(column == external_id))
+    if user is not None:
+        return user
+    user = User(
+        bloom_id=new_bloom_id(),
+        username=f"{username_prefix}{hashlib.sha256(external_id.encode()).hexdigest()[:20]}",
+        display_name=display_name,
+        password_hash=None,
+        **{column.key: external_id},
+    )
+    db.add(user)
+    try:
+        db.commit()
+    except IntegrityError as error:
+        db.rollback()
+        user = db.scalar(select(User).where(column == external_id))
+        if user is None:
+            raise HTTPException(
+                status.HTTP_409_CONFLICT,
+                "Could not create your Bloom account. Please try again.",
+            ) from error
+    return user
 
 
 def user_out(user: User) -> UserOut:
@@ -115,29 +172,28 @@ def google_login(
     if not google_sub or not email or identity.get("email_verified") is not True:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Use a Google account with a verified email address.")
 
-    user = db.scalar(select(User).where(User.google_sub == google_sub))
-    if user is None:
-        display_name = str(identity.get("name") or email.partition("@")[0]).strip()[:48] or "Bloom friend"
-        username = f"g{hashlib.sha256(google_sub.encode()).hexdigest()[:20]}"
-        user = User(
-            bloom_id=new_bloom_id(),
-            username=username,
-            display_name=display_name,
-            password_hash=None,
-            google_sub=google_sub,
-        )
-        db.add(user)
-        try:
-            db.commit()
-        except IntegrityError as error:
-            db.rollback()
-            user = db.scalar(select(User).where(User.google_sub == google_sub))
-            if user is None:
-                raise HTTPException(
-                    status.HTTP_409_CONFLICT,
-                    "Could not create your Bloom account. Please try again.",
-                ) from error
+    display_name = str(identity.get("name") or email.partition("@")[0]).strip()[:48] or "Bloom friend"
+    user = _external_user(db, User.google_sub, google_sub, "g", display_name)
+    set_session_cookie(response, user.id)
+    return user_out(user)
 
+
+@router.post("/neon", response_model=UserOut)
+def neon_login(
+    body: NeonLoginIn,
+    request: Request,
+    response: Response,
+    db: Session = Depends(get_db),
+) -> UserOut:
+    """Exchange a Neon Auth JWT (email sign-up / sign-in in the browser) for a Bloom session."""
+    check_login_rate(request)
+    claims = verify_neon_token(body.token)
+    neon_id = str(claims.get("sub", "")).strip()
+    if not neon_id:
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Your sign-in could not be verified.")
+    email = str(claims.get("email") or "").strip()
+    display_name = " ".join(str(claims.get("name") or email.partition("@")[0]).split())[:48] or "Bloom friend"
+    user = _external_user(db, User.neon_auth_id, neon_id, "n", display_name)
     set_session_cookie(response, user.id)
     return user_out(user)
 
@@ -158,7 +214,11 @@ def session(request: Request, db: Session = Depends(get_db)) -> dict[str, UserOu
 
 @router.get("/config")
 def auth_config() -> dict[str, str | None]:
-    return {"google_client_id": settings.google_client_id or None}
+    return {
+        "google_client_id": settings.google_client_id or None,
+        # Public Neon Auth URL for the browser SDK (not a secret).
+        "neon_auth_url": settings.neon_auth_base_url or None,
+    }
 
 
 @router.get("/me", response_model=UserOut)

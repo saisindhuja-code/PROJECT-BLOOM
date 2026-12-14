@@ -29,6 +29,11 @@ if load_dotenv is not None:
         if env_name in {"development", "production"}:
             env_file_name = ".env.local" if env_name == "development" else ".env.production"
             load_dotenv(BACKEND_DIR / env_file_name, override=False)
+    # In development, also read the repository-root .env.local that the Neon CLI keeps
+    # current (`neon link`, `neon checkout`, `neon deploy`): DATABASE_URL and
+    # NEON_AUTH_* for the linked branch. Anything already set above wins.
+    if os.getenv("BLOOM_ENV", "development").strip().lower() == "development":
+        load_dotenv(BACKEND_DIR.parent / ".env.local", override=False)
 
 
 def _list(value: str | None) -> list[str]:
@@ -89,6 +94,8 @@ class Settings:
     frontend_dist: Path
     storage_backend: str
     google_client_id: str
+    neon_auth_base_url: str
+    neon_auth_jwks_url: str
     cookie_name: str = field(default="bloom_session")
 
 
@@ -104,6 +111,10 @@ def load_settings() -> Settings:
         database_url = "postgresql+psycopg://" + database_url[len("postgresql://"):]
     media_dir = _resolve(os.getenv("BLOOM_MEDIA_DIR", str(data_dir / "media")))
     media_dir.mkdir(parents=True, exist_ok=True)
+    neon_auth_base_url = os.getenv("NEON_AUTH_BASE_URL", "").strip().rstrip("/")
+    neon_auth_jwks_url = os.getenv("NEON_AUTH_JWKS_URL", "").strip() or (
+        f"{neon_auth_base_url}/.well-known/jwks.json" if neon_auth_base_url else ""
+    )
     return Settings(
         env=env,
         data_dir=data_dir,
@@ -128,6 +139,8 @@ def load_settings() -> Settings:
         frontend_dist=_resolve(os.getenv("BLOOM_FRONTEND_DIST", "../frontend/dist")),
         storage_backend=os.getenv("BLOOM_STORAGE", "local").strip().lower(),
         google_client_id=os.getenv("GOOGLE_CLIENT_ID", "").strip(),
+        neon_auth_base_url=neon_auth_base_url,
+        neon_auth_jwks_url=neon_auth_jwks_url,
     )
 
 

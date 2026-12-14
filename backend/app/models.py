@@ -45,6 +45,8 @@ class User(Base):
     show_online: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true")
     password_hash: Mapped[str | None] = mapped_column(String(255), nullable=True)
     google_sub: Mapped[str | None] = mapped_column(String(255), unique=True, index=True, nullable=True)
+    # Neon Auth (managed Better Auth) user id, for accounts created with email sign-up.
+    neon_auth_id: Mapped[str | None] = mapped_column(String(255), unique=True, index=True, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 

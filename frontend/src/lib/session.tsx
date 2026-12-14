@@ -6,6 +6,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { defaultRecipe, normalizeRecipe, type FlowerRecipe } from "../flower/recipe";
 import { ApiError, api, type NotificationsData, type User } from "./api";
+import { neonSignOut } from "./neonAuth";
 import { localStore, serverStore, type BloomStore } from "./store";
 import { BloomWsClient } from "./ws";
 
@@ -38,6 +39,8 @@ interface SessionValue {
   refreshNotifications: () => void;
   signIn: (username: string, password: string) => Promise<void>;
   signInWithGoogle: (credential: string) => Promise<void>;
+  /** Exchanges a Neon Auth JWT (email sign-up / sign-in) for a Bloom session. */
+  signInWithNeon: (token: string) => Promise<void>;
   signUp: (username: string, displayName: string, password: string) => Promise<void>;
   signOut: () => Promise<void>;
   useThisDevice: () => void;
@@ -200,6 +203,14 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     writeStorage(DEVICE_KEY, null);
   }, []);
 
+  const signInWithNeon = useCallback(async (token: string) => {
+    const me = await api<User>("/api/auth/neon", { body: { token } });
+    setUserState(me);
+    setServerOnline(true);
+    setDeviceChoice(false);
+    writeStorage(DEVICE_KEY, null);
+  }, []);
+
   const signUp = useCallback(async (username: string, displayName: string, password: string) => {
     const me = await api<User>("/api/auth/register", { body: { username, display_name: displayName, password } });
     setUserState(me);
@@ -214,6 +225,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     } finally {
       ws.disconnect();
       setUserState(null);
+      void neonSignOut();
     }
   }, [ws]);
 
@@ -253,6 +265,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       refreshNotifications,
       signIn,
       signInWithGoogle,
+      signInWithNeon,
       signUp,
       signOut,
       useThisDevice,
@@ -280,6 +293,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       refreshNotifications,
       signIn,
       signInWithGoogle,
+      signInWithNeon,
       signUp,
       signOut,
       useThisDevice,

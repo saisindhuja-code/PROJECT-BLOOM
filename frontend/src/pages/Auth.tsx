@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { FlowerPreview } from "../components/FlowerPreview";
 import { api, errorMessage } from "../lib/api";
+import { neonEmailAuth } from "../lib/neonAuth";
 import { Link, useRouter } from "../lib/router";
 import { useSession } from "../lib/session";
 import { localStore } from "../lib/store";
@@ -92,30 +93,52 @@ function GoogleSignInButton({
   );
 }
 
+interface AuthConfig {
+  google_client_id: string | null;
+  neon_auth_url: string | null;
+}
+
+type AuthMethod = "email" | "username";
+
 export function AuthPage({ mode }: { mode: "signin" | "signup" }) {
-  const { signIn, signUp, signInWithGoogle, recipe, serverOnline, useThisDevice } = useSession();
+  const { signIn, signUp, signInWithGoogle, signInWithNeon, recipe, serverOnline, useThisDevice } = useSession();
   const { navigate, query } = useRouter();
   const [username, setUsername] = useState("");
+  const [email, setEmail] = useState("");
   const [displayName, setDisplayName] = useState("");
   const [password, setPassword] = useState("");
   const [confirm, setConfirm] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const [googleClientId, setGoogleClientId] = useState<string | null | undefined>(undefined);
+  // undefined while loading; null if the server couldn't be asked.
+  const [config, setConfig] = useState<AuthConfig | null | undefined>(undefined);
+  const [chosenMethod, setChosenMethod] = useState<AuthMethod | null>(null);
 
   useEffect(() => {
     let cancelled = false;
-    api<{ google_client_id: string | null }>("/api/auth/config")
-      .then(({ google_client_id }) => {
-        if (!cancelled) setGoogleClientId(google_client_id);
+    api<AuthConfig>("/api/auth/config")
+      .then((value) => {
+        if (!cancelled) setConfig(value);
       })
       .catch(() => {
-        if (!cancelled) setGoogleClientId(null);
+        if (!cancelled) setConfig(null);
       });
     return () => {
       cancelled = true;
     };
   }, []);
+
+  const neonAuthUrl = config?.neon_auth_url ?? null;
+  const googleClientId = config?.google_client_id ?? null;
+  // Email (Neon Auth) is the default whenever it is configured; Bloom usernames stay available.
+  const method: AuthMethod = chosenMethod ?? (neonAuthUrl ? "email" : "username");
+
+  const chooseMethod = (next: AuthMethod) => {
+    setChosenMethod(next);
+    setError("");
+    setPassword("");
+    setConfirm("");
+  };
 
   const finishSignIn = useCallback(async () => {
     const counts = await localStore.counts().catch(() => ({ entries: 0, designs: 0, albums: 0 }));
@@ -149,8 +172,15 @@ export function AuthPage({ mode }: { mode: "signin" | "signup" }) {
     }
     setBusy(true);
     try {
-      if (mode === "signin") await signIn(username, password);
-      else await signUp(username, displayName || username, password);
+      if (method === "email") {
+        if (!neonAuthUrl) throw new Error("Email sign-in isn't available right now.");
+        const token = await neonEmailAuth(neonAuthUrl, mode, { email: email.trim(), password, name: displayName });
+        await signInWithNeon(token);
+      } else if (mode === "signin") {
+        await signIn(username, password);
+      } else {
+        await signUp(username, displayName || username, password);
+      }
       await finishSignIn();
     } catch (e) {
       setError(errorMessage(e));
@@ -174,57 +204,108 @@ export function AuthPage({ mode }: { mode: "signin" | "signup" }) {
             device and move everything into an account later.
           </p>
         )}
-        <form
-          className="stack"
-          onSubmit={(e) => {
-            e.preventDefault();
-            void submit();
-          }}
-        >
-          <label className="field">
-            <span>Username</span>
-            <input type="text" autoComplete="username" required minLength={3} maxLength={32} value={username} onChange={(e) => setUsername(e.target.value)} />
-          </label>
-          {mode === "signup" && (
-            <label className="field">
-              <span>Your name (shown to friends)</span>
-              <input type="text" autoComplete="nickname" maxLength={48} value={displayName} onChange={(e) => setDisplayName(e.target.value)} />
-            </label>
-          )}
-          <label className="field">
-            <span>Password {mode === "signup" && "(8+ characters)"}</span>
-            <input
-              type="password"
-              autoComplete={mode === "signin" ? "current-password" : "new-password"}
-              required
-              minLength={mode === "signup" ? 8 : 1}
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-            />
-          </label>
-          {mode === "signup" && (
-            <label className="field">
-              <span>Password, once more</span>
-              <input type="password" autoComplete="new-password" required value={confirm} onChange={(e) => setConfirm(e.target.value)} />
-            </label>
-          )}
-          <p className="form-error" role="alert">
-            {error}
+        {config === undefined && serverOnline ? (
+          <p className="muted small">
+            <span className="spinner" /> Loading sign-in…
           </p>
-          <button type="submit" className="btn primary" disabled={busy || !serverOnline}>
-            {busy && <span className="spinner" />} {mode === "signin" ? "Sign in" : "Create my account"}
-          </button>
-        </form>
-        <div className="stack tight">
-          <p className="muted small" style={{ textAlign: "center" }}>or</p>
-          {googleClientId ? (
-            <GoogleSignInButton clientId={googleClientId} onCredential={handleGoogleCredential} />
-          ) : googleClientId === null ? (
-            <p className="muted small" style={{ textAlign: "center" }}>Google sign-in isn't configured yet.</p>
-          ) : (
-            <p className="muted small" style={{ textAlign: "center" }}>Loading Google sign-in…</p>
-          )}
-        </div>
+        ) : (
+          <>
+            {neonAuthUrl && (
+              <div className="segmented" role="group" aria-label="Sign-in method">
+                <button type="button" aria-pressed={method === "email"} onClick={() => chooseMethod("email")}>
+                  Email
+                </button>
+                <button type="button" aria-pressed={method === "username"} onClick={() => chooseMethod("username")}>
+                  Bloom username
+                </button>
+              </div>
+            )}
+            <form
+              className="stack"
+              onSubmit={(e) => {
+                e.preventDefault();
+                void submit();
+              }}
+            >
+              {mode === "signup" && (
+                <label className="field">
+                  <span>Your name (shown to friends)</span>
+                  <input
+                    type="text"
+                    autoComplete="nickname"
+                    maxLength={48}
+                    value={displayName}
+                    onChange={(e) => setDisplayName(e.target.value)}
+                  />
+                </label>
+              )}
+              {method === "email" ? (
+                <label className="field">
+                  <span>Email</span>
+                  <input
+                    type="email"
+                    autoComplete="email"
+                    required
+                    maxLength={254}
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                  />
+                </label>
+              ) : (
+                <label className="field">
+                  <span>Username</span>
+                  <input
+                    type="text"
+                    autoComplete="username"
+                    required
+                    minLength={3}
+                    maxLength={32}
+                    value={username}
+                    onChange={(e) => setUsername(e.target.value)}
+                  />
+                </label>
+              )}
+              <label className="field">
+                <span>Password {mode === "signup" && "(8+ characters)"}</span>
+                <input
+                  type="password"
+                  autoComplete={mode === "signin" ? "current-password" : "new-password"}
+                  required
+                  minLength={mode === "signup" ? 8 : 1}
+                  maxLength={128}
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                />
+              </label>
+              {mode === "signup" && (
+                <label className="field">
+                  <span>Password, once more</span>
+                  <input
+                    type="password"
+                    autoComplete="new-password"
+                    required
+                    value={confirm}
+                    onChange={(e) => setConfirm(e.target.value)}
+                  />
+                </label>
+              )}
+              <p className="form-error" role="alert">
+                {error}
+              </p>
+              <button type="submit" className="btn primary" disabled={busy || !serverOnline}>
+                {busy && <span className="spinner" />} {mode === "signin" ? "Sign in" : "Create my account"}
+              </button>
+            </form>
+            {googleClientId && (
+              <div className="stack tight">
+                <p className="muted small" style={{ textAlign: "center" }}>
+                  or
+                </p>
+                <GoogleSignInButton clientId={googleClientId} onCredential={handleGoogleCredential} />
+              </div>
+            )}
+          </>
+        )}
         <p className="muted small">
           {mode === "signin" ? (
             <>

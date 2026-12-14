@@ -99,6 +99,12 @@ class GoogleLoginIn(BaseModel):
     credential: str = Field(min_length=1, max_length=8192)
 
 
+class NeonLoginIn(BaseModel):
+    """A Neon Auth JWT (from the browser SDK's token()) for the signed-in Neon Auth user."""
+
+    token: str = Field(min_length=1, max_length=8192)
+
+
 class UserPrivacy(BaseModel):
     profile_visibility: Literal["everyone", "friends", "private"]
     allow_dm_from: Literal["everyone", "friends"]

@@ -17,27 +17,27 @@ os.environ["BLOOM_ENV"] = "production"
 os.environ["BLOOM_AUTO_MIGRATE"] = "false"
 os.environ["BLOOM_COOKIE_SECURE"] = "false"
 os.environ.setdefault("BLOOM_SECRET_KEY", "smoke-test-only-" + secrets.token_urlsafe(48))
-if not os.environ.get("SUPABASE_DATABASE_URL"):
-    os.environ["SUPABASE_DATABASE_URL"] = getpass.getpass(
-        "SUPABASE_DATABASE_URL for migrated Supabase (input hidden): "
+if not os.environ.get("NEON_DATABASE_URL"):
+    os.environ["NEON_DATABASE_URL"] = getpass.getpass(
+        "NEON_DATABASE_URL for the migrated Neon database (input hidden): "
     ).strip()
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-database_host = (urlparse(os.environ["SUPABASE_DATABASE_URL"]).hostname or "").lower()
+database_host = (urlparse(os.environ["NEON_DATABASE_URL"]).hostname or "").lower()
 allow_disposable_local = "--allow-disposable-local" in sys.argv
 is_loopback = database_host in {"localhost", "127.0.0.1", "::1"}
-database_name = urlparse(os.environ["SUPABASE_DATABASE_URL"]).path.lstrip("/")
+database_name = urlparse(os.environ["NEON_DATABASE_URL"]).path.lstrip("/")
 is_disposable_local = (
     allow_disposable_local
     and is_loopback
     and database_name.startswith("bloom_mig_test_")
 )
-if "supabase" not in database_host and not is_disposable_local:
+if not database_host.endswith(".neon.tech") and not is_disposable_local:
     print(
-        "The database must be on Supabase, or loopback with --allow-disposable-local.",
+        "The database must be on Neon (*.neon.tech), or loopback with --allow-disposable-local.",
         file=sys.stderr,
     )
     raise SystemExit(2)
-os.environ["DATABASE_URL"] = os.environ["SUPABASE_DATABASE_URL"]
+os.environ["DATABASE_URL"] = os.environ["NEON_DATABASE_URL"]
 
 from fastapi.testclient import TestClient  # noqa: E402
 from sqlalchemy import select  # noqa: E402
@@ -51,7 +51,7 @@ from app.security import reset_login_rate  # noqa: E402
 
 def main() -> int:
     if not os.getenv("DATABASE_URL"):
-        print("Set SUPABASE_DATABASE_URL to the migrated Supabase URI in the environment.", file=sys.stderr)
+        print("Set NEON_DATABASE_URL to the migrated Neon URI in the environment.", file=sys.stderr)
         return 2
 
     connection = engine.connect()

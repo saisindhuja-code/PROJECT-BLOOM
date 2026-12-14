@@ -65,7 +65,9 @@ async def protect_requests(request: Request, call_next):
             return JSONResponse({"detail": "Missing X-Bloom-Client header."}, status_code=403)
     response = await call_next(request)
     response.headers.setdefault("X-Content-Type-Options", "nosniff")
-    response.headers.setdefault("Referrer-Policy", "same-origin")
+    # Google Sign-In checks the page's origin against the OAuth client's authorized
+    # JavaScript origins, so cross-origin requests must carry the origin (never the path).
+    response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
     response.headers.setdefault("Permissions-Policy", "camera=(self), microphone=(self), geolocation=()")
     return response
 

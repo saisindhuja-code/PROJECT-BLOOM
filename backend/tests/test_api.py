@@ -556,6 +556,76 @@ class BloomApiTest(unittest.TestCase):
             rejected = TestClient(app, headers=HEADERS).post("/api/auth/google", json={"credential": "test-token"})
             self.assertEqual(rejected.status_code, 401)
 
+    def test_06_neon_auth_email_sign_in(self) -> None:
+        """A Neon Auth JWT signed with the branch key creates, then reuses, one Bloom account."""
+        from dataclasses import replace
+        from datetime import datetime, timedelta, timezone
+
+        import jwt
+        from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+
+        from app.routers import auth as auth_router
+
+        base_url = "https://ep-test-123.neonauth.example.aws.neon.tech/neondb/auth"
+        issuer = "https://ep-test-123.neonauth.example.aws.neon.tech"
+        signing_key = Ed25519PrivateKey.generate()
+        other_key = Ed25519PrivateKey.generate()
+
+        class FakeJwks:
+            def get_signing_key_from_jwt(self, _token: str):
+                return type("Key", (), {"key": signing_key.public_key()})()
+
+        def token(key=signing_key, **overrides) -> str:
+            now = datetime.now(timezone.utc)
+            claims = {
+                "sub": "neon-user-abc123",
+                "email": "petal@example.com",
+                "name": "Petal  Neon",
+                "iss": issuer,
+                "aud": issuer,
+                "iat": now,
+                "exp": now + timedelta(minutes=15),
+                **overrides,
+            }
+            return jwt.encode(claims, key, algorithm="EdDSA")
+
+        neon_settings = replace(
+            auth_router.settings, neon_auth_base_url=base_url, neon_auth_jwks_url=f"{base_url}/.well-known/jwks.json"
+        )
+        with patch.object(auth_router, "settings", neon_settings), patch.object(
+            auth_router, "_neon_jwks_client", return_value=FakeJwks()
+        ):
+            config = TestClient(app).get("/api/auth/config").json()
+            self.assertEqual(config["neon_auth_url"], base_url)
+
+            client = TestClient(app, headers=HEADERS)
+            first = client.post("/api/auth/neon", json={"token": token()})
+            self.assertEqual(first.status_code, 200, first.text)
+            self.assertEqual(first.json()["display_name"], "Petal Neon")
+            self.assertTrue(first.json()["username"].startswith("n"))
+            self.assertEqual(client.get("/api/auth/me").json()["id"], first.json()["id"])
+
+            again = TestClient(app, headers=HEADERS).post("/api/auth/neon", json={"token": token()})
+            self.assertEqual(again.json()["id"], first.json()["id"])
+
+            reset_login_rate()
+            rejected = {
+                "wrong key": token(key=other_key),
+                "wrong issuer": token(iss="https://evil.example.com"),
+                "expired": token(exp=datetime.now(timezone.utc) - timedelta(minutes=5)),
+                "no subject": token(sub=""),
+            }
+            for label, bad in rejected.items():
+                with self.subTest(label):
+                    response = TestClient(app, headers=HEADERS).post("/api/auth/neon", json={"token": bad})
+                    self.assertEqual(response.status_code, 401, response.text)
+
+        # Without Neon Auth settings the endpoint reports it is not configured.
+        unconfigured = replace(auth_router.settings, neon_auth_base_url="", neon_auth_jwks_url="")
+        with patch.object(auth_router, "settings", unconfigured):
+            response = TestClient(app, headers=HEADERS).post("/api/auth/neon", json={"token": token()})
+            self.assertEqual(response.status_code, 503)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -23,3 +23,9 @@ Thumbs.db
 
 .venv/
 venv/
+
+# Neon CLI link file and pulled environment (contains database credentials)
+.neon
+.env
+.env.local
+.env.production

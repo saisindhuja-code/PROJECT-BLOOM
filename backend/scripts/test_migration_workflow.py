@@ -256,8 +256,8 @@ def main() -> int:
     target_name = f"bloom_mig_test_{suffix}_target"
     created: list[str] = []
     backend_dir = Path(__file__).resolve().parents[1]
-    migration_tool = backend_dir / "scripts" / "migrate_render_to_supabase.py"
-    api_tool = backend_dir / "scripts" / "verify_supabase_operations.py"
+    migration_tool = backend_dir / "scripts" / "migrate_render_to_neon.py"
+    api_tool = backend_dir / "scripts" / "verify_neon_operations.py"
     with tempfile.TemporaryDirectory(prefix="bloom-migration-rehearsal-") as temp_dir:
         dump_path = Path(temp_dir) / "source.dump"
         source_uri = local_database_uri(admin_uri, source_name)
@@ -269,7 +269,7 @@ def main() -> int:
                 "BLOOM_AUTO_MIGRATE": "false",
                 "BLOOM_SECRET_KEY": "disposable-migration-rehearsal-secret-key",
                 "RENDER_DATABASE_URL": source_uri,
-                "SUPABASE_DATABASE_URL": target_uri,
+                "NEON_DATABASE_URL": target_uri,
                 "DATABASE_URL": source_uri,
             }
         )

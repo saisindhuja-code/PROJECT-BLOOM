@@ -12,6 +12,7 @@
   },
   "dependencies": {
     "@mediapipe/tasks-vision": "^0.10.14",
+    "@neon/auth": "^0.8.2",
     "react": "^18.3.1",
     "react-dom": "^18.3.1"
   },
